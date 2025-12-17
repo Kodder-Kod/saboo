@@ -1,6 +1,6 @@
 'use client'
 
-import { FaUser, FaTerminal, FaClock } from "react-icons/fa";
+import { FaUser, FaTerminal, FaClock, FaMoneyBillWave, FaReceipt, FaFileInvoiceDollar, FaExclamationCircle } from "react-icons/fa";
 import { ref, onValue } from "firebase/database";
 import { db } from "../../../config";
 import React, { useState, useEffect, useCallback } from 'react';
@@ -11,7 +11,7 @@ import { useUserSupplier, useUserSupplierTotal } from "@/app/componets/zustand/s
 import { useUserSupplyItems, useUserSupplyItemsData, useUserSupplyItemsTotal } from "@/app/componets/zustand/supplyItems";
 import { useUserCart, useUserCartData, useUserCartTotal } from "@/app/componets/zustand/cart";
 import { useUserTicket, useUserTicketData, useUserTicketTotal } from "@/app/componets/zustand/ticket";
-import { useUserID, useUserName } from "../zustand/profile";
+import { useUserID, useUserName, useUserRole } from "../zustand/profile";
 import Dashboard from "@/app/allpages/dashboard/page";
 import Inventory from "@/app/allpages/inventory/page";
 import Ticket from "@/app/allpages/ticket/page";
@@ -24,6 +24,8 @@ import {
     FaHome, FaInfoCircle, FaMapMarkedAlt, FaPhotoVideo, FaChalkboardTeacher,
     FaHandsHelping, FaUserInjured, FaBriefcase, FaFileContract, FaQuestionCircle, FaEnvelope, FaFirstAid, FaChevronDown, FaBars, FaSearch
 } from 'react-icons/fa';
+import Debt from "@/app/allpages/debt/page";
+import Profile from "@/app/allpages/profile/page";
 
 
 
@@ -31,10 +33,12 @@ import {
 const pages = [
     { name: 'Dashboard', icon: <FaTachometerAlt /> },
     { name: 'Inventory', icon: <FaBoxOpen /> },
-    { name: 'Receipts', icon: <FaTicketAlt /> },
+    { name: 'Receipts', icon: <FaReceipt /> },
+    { name: 'Debt', icon: <FaExclamationCircle /> },
     { name: 'Reports', icon: <FaChartLine /> },
     { name: 'Suppliers', icon: <FaTruck /> },
     { name: 'Settings', icon: <FaCog /> },
+    { name: 'Profile', icon: <FaUser /> },
 ];
 
 const Header = () => {
@@ -49,13 +53,32 @@ const Header = () => {
 
 
     //// General Variables
-    const [currentPage, setCurrentPage] = useState('Dashboard');
 
     const Id = useUserID((state) => state.userID)
     const theme = useUserTheme((state) => state.userTheme)
     const bizName = useUserName((state) => state.userName)
+    const roleUser = useUserRole((state) => state.userRole)
+
+
+    const rolePages = {
+        Admin: ["Dashboard", "Inventory", "Receipts", "Debt", "Reports", "Suppliers", "Settings"],
+        Manager: ["Inventory", "Receipts", "Debt", "Reports", "Suppliers", "Profile"],
+        Cashier: ["Dashboard", "Receipts", "Debt", "profile"],
+    };
+
+    const allowedPages = pages.filter((p) =>
+        rolePages[roleUser]?.includes(p.name)
+    );
+
+    const [currentPage, setCurrentPage] = useState(allowedPages[0]?.name || 'Dashboard');
+
 
     const renderPage = () => {
+        // If user manually tries opening a blocked page → redirect to allowed page
+        if (!rolePages[roleUser].includes(currentPage)) {
+            return <Dashboard />;
+        }
+
         switch (currentPage) {
             case 'Dashboard':
                 return <Dashboard />;
@@ -63,17 +86,20 @@ const Header = () => {
                 return <Inventory />;
             case 'Receipts':
                 return <Ticket />;
+            case 'Debt':
+                return <Debt />;
             case 'Reports':
                 return <Reports />;
             case 'Suppliers':
                 return <Suppliers />;
             case 'Settings':
                 return <Settings />;
+            case 'Profile':
+                return <Profile />;
             default:
                 return <Dashboard />;
         }
     };
-
 
     ///// Fetch firebase 
     const fetchEmployee = useCallback(() => {
@@ -99,22 +125,16 @@ const Header = () => {
 
                         useUserEmployee.setState({ userEmployee: newPosts })
                         useUserEmployeeTotal.setState({ userEmployeeTotal: total.length })
-
                     }
                 });
-
             } catch {
 
                 useUserEmployee.setState({ userEmployee: null })
                 useUserEmployeeTotal.setState({ userEmployeeTotal: null })
 
                 console.log("cannot read employees")
-
             }
-
         }
-
-
     }, [Id]);
 
     useEffect(() => {
@@ -396,16 +416,12 @@ const Header = () => {
                 console.log("cannot read tickets")
 
             }
-
         }
-
     }, [Id]);
 
     useEffect(() => {
         fetchTickets();
     }, [fetchTickets]);
-
-
 
     const [dateTime, setDateTime] = useState(new Date());
 
@@ -416,9 +432,7 @@ const Header = () => {
         return () => clearInterval(interval);
     }, []);
 
-
     return (
-
 
         <div>
             {/* Header */}
@@ -468,7 +482,8 @@ const Header = () => {
                     </span>
                 </div>
                 <div className="flex space-x-3  ">
-                    {pages.map(({ name, icon }) => (
+                    {allowedPages.map(({ name, icon }) => (
+
                         <button
                             key={name}
                             onClick={() => setCurrentPage(name)}
@@ -514,10 +529,11 @@ const Header = () => {
                 {menuOpen && (
 
                     <div className={`absolute p-4 shadow-xl text-black rounded-b-xl w-1/2 block md:hidden ${theme === "Dark" ? "bg-[#132962] text-white border-white" : " bg-white text-black border-blue-600"} `}>
-                        {pages.map((item, index) => (
+                        {allowedPages.map((item, index) => (
+
                             <div key={index} className={`border-b ${theme === "Dark" ? "bg-[#132962] text-white border-white" : "text-black border-blue-600"}`}>
                                 <button
-                                    onClick={() => {setCurrentPage(item.name), setMenuOpen(false)}}
+                                    onClick={() => { setCurrentPage(item.name), setMenuOpen(false) }}
                                     className={`flex items-center gap-2 text-md px-4 my-2 py-2 rounded-xl 
                 ${currentPage === item.name
                                             ? `${theme === "Dark" ? "bg-gray-300 text-black" : "bg-blue-600 text-white"}`
@@ -529,12 +545,7 @@ const Header = () => {
                             </div>
                         ))}
                     </div>
-
-
-
                 )}
-
-
             </div>
 
             <div className={`p-4    
@@ -544,12 +555,7 @@ const Header = () => {
                 }`
             }
             >{renderPage()}</div>
-
-
         </div>
-
-
-
     )
 }
 

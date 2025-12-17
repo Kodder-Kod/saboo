@@ -6,7 +6,7 @@ import { sendPasswordResetEmail, getAuth } from "firebase/auth";
 import { ref, update, push, remove } from 'firebase/database';
 import { signOut } from 'firebase/auth';
 import { useRouter } from 'next/navigation';
-import { useUserEmail, useUserID, useUserName, useUserPhone } from "../../componets/zustand/profile";
+import { useUserAccountName, useUserEmail, useUserID, useUserName, useUserPhone, useUserRole } from "../../componets/zustand/profile";
 import { useUserEmployee, useUserEmployeeTotal } from "@/app/componets/zustand/employees";
 import { useUserTheme } from "@/app/componets/zustand/theme";
 import { TbXboxX } from "react-icons/tb";
@@ -17,6 +17,8 @@ import { useUserSupplier, useUserSupplierTotal } from "@/app/componets/zustand/s
 import { useUserSupplyItems, useUserSupplyItemsData, useUserSupplyItemsTotal } from "@/app/componets/zustand/supplyItems";
 import { useUserCart, useUserCartData, useUserCartTotal } from "@/app/componets/zustand/cart";
 import { useUserTicket, useUserTicketData, useUserTicketTotal } from "@/app/componets/zustand/ticket";
+import { createUserWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
+import { FaDollarSign, FaPhoneAlt, FaUser } from "react-icons/fa";
 
 
 
@@ -26,15 +28,18 @@ const Settings = () => {
     const Id = useUserID((state) => state.userID)
     const employees = useUserEmployee((state) => state.userEmployee)
     const employeestotal = useUserEmployeeTotal((state) => state.userEmployeeTotal)
-
     const theme = useUserTheme((state) => state.userTheme)
-
+    const bizName = useUserName((state) => state.userName)
 
     //// General variables
 
-
     const [employeeName, setEmployeeName] = useState('')
+    const [employeeEmail, setEmployeeEmail] = useState('')
+    const [employeeRole, setEmployeeRole] = useState('')
+    const [employeePassword, setEmployeePassword] = useState('')
     const [employeePhoneInput, setemployeePhoneInput] = useState('')
+
+    const [errorMessage, setErrorMessage] = useState("");
 
     const [userName, setUserName] = useState('')
     const [userEmail, setUserEmail] = useState('')
@@ -42,24 +47,18 @@ const Settings = () => {
 
 
     /// Edit profile 
-    const editProfile = () => {
-
+    const editProfile = async () => {
         if (Id) {
+            if (userName && userPhone) {
 
-            if (userName && userEmail && userPhone) {
                 try {
                     const dbRef = ref(db, `web/pos/${Id}`);
-                    const newbranchRef = update(dbRef, {
-
+                    await update(dbRef, {
                         Name: userName,
-                        Email: userEmail,
                         Phone: userPhone,
-
                     });
 
-                    const newCreditKey = newbranchRef.key;
                     setUserName('')
-                    setUserEmail('')
                     setUserPhone('')
                     editAdminsuccessFun()
                 }
@@ -72,30 +71,80 @@ const Settings = () => {
                 console.log('fill all fields')
                 editAdminFailBlankFun()
             }
-
         }
 
     };
 
     //// Add Employee
-    const handleAddEmployee = () => {
+    const handleAddEmployee = async () => {
 
         if (Id) {
 
-            if (employeeName && employeePhoneInput) {
+            if (employeeName && employeePhoneInput && employeeEmail && employeePassword) {
                 try {
-                    const dbRef = ref(db, `web/pos/${Id}/employees`);
-                    const newbranchRef = push(dbRef, {
 
-                        Name: employeeName,
-                        Phone: employeePhoneInput,
-                    });
+                    try {
+                        const userCredential = await createUserWithEmailAndPassword(auth, employeeEmail, employeePassword);
+                        const user = userCredential.user;
 
-                    const newCreditKey = newbranchRef.key;
+                        try {
+                            await sendEmailVerification(user, {
+                                handleCodeInApp: true,
+                                url: "https://chisendwebpos001.firebaseapp.com",
+                            });
+                        } catch (err) {
+                            console.log("Verification email error:", err);
+                        }
 
-                    setEmployeeName('')
-                    setemployeePhoneInput('')
-                    addEmployeesuccessFun()
+                        const userAccountId = Id
+
+                        const newbranchRef1 = push(ref(db, `user/accounts/`), {
+                            Email: employeeEmail,
+                            Id: userAccountId,
+                            Phone: employeePhoneInput,
+                            Name: bizName,
+                            UserName: employeeName,
+                            Role: employeeRole,
+                            Password: employeePassword,
+                            CreatedAt: Date.now(),
+                        });
+
+                        const newCreditKey1 = newbranchRef1.key;
+
+
+                        const dbRef = ref(db, `web/pos/${Id}/employees`);
+                        const newbranchRef = push(dbRef, {
+
+                            Name: employeeName,
+                            Phone: employeePhoneInput,
+                            Email: employeeEmail,
+                            AccountId: newCreditKey1,
+                            Role: employeeRole,
+                            Password: employeePassword,
+                            CreatedAt: Date.now(),
+
+                        });
+
+                        const newCreditKey = newbranchRef.key;
+
+                        setEmployeeName('')
+                        setEmployeeEmail('')
+                        setEmployeePassword('')
+                        setEmployeeRole('')
+                        setemployeePhoneInput('')
+
+                        addEmployeesuccessFun()
+
+
+                    } catch (error) {
+                        console.log("Registration error:", error.message);
+                        if (error.message.includes("email-already")) {
+                            setErrorMessage("Email already exists!");
+                        } else {
+                            setErrorMessage("Registration failed. Try again.");
+                        }
+                    }
+
                 }
                 catch {
                     console.log('did not Add employee')
@@ -106,43 +155,39 @@ const Settings = () => {
                 console.log('fill all fields')
                 addEmployeeFailBlankFun()
             }
-
         }
-
     };
 
-    const handleRemoveEmployee = (id) => {
+    const handleRemoveEmployee = (id, accId) => {
 
         if (Id) {
             if (employeestotal == 1) {
 
                 remove(ref(db, `web/pos/${Id}/employees`)).then(() => {
-
                     useUserEmployee.setState({ userEmployee: null });
                     useUserEmployeeTotal.setState({ userEmployeeTotal: null });
-                    deleteEmployeesuccessFun()
                 })
+                remove(ref(db, `user/accounts/${accId}`)).then(() => {
+                })
+                employeeModalFunDelete()
+                deleteEmployeesuccessFun()
                     .catch((error) => {
+                        employeeModalFunDelete()
                         deleteEmployeeFailFun()
                     });
-
             } else {
-
                 remove(ref(db, `web/pos/${Id}/employees/${id}`)).then(() => {
-
-                    deleteEmployeesuccessFun()
                 })
+                remove(ref(db, `user/accounts/${accId}`)).then(() => {
+                })
+                employeeModalFunDelete()
+                deleteEmployeesuccessFun()
                     .catch((error) => {
-
+                        employeeModalFunDelete()
                         deleteEmployeeFailFun()
-
                     });
             }
-
-
         }
-
-
     };
 
 
@@ -188,14 +233,12 @@ const Settings = () => {
         try {
             await signOut(auth)
                 .then(() => {
-                    router.push('/');
-
                     useUserID.persist.clearStorage();
                     useUserName.persist.clearStorage();
                     useUserEmail.persist.clearStorage();
                     useUserPhone.persist.clearStorage();
-
-
+                    useUserRole.persist.clearStorage();
+                    useUserAccountName.persist.clearStorage();
 
 
 
@@ -217,12 +260,19 @@ const Settings = () => {
                     useUserTicket.setState({ userTicket: null })
                     useUserTicketData.setState({ userTicketData: null })
                     useUserTicketTotal.setState({ userTicketTotal: null })
+
+                    router.push('/');
                 })
 
         } catch (error) {
             console.error('Logout failed:', error);
         }
     };
+
+    const [employeeEditName, setEmployeeEditName] = useState('')
+
+    const [employeeEditPhone, setEmployeeEditPhone] = useState('')
+    const [employeeEditRole, setEmployeeEditRole] = useState('')
 
     //// Auto Employee modals
     const [addEmployeeModalsuccess, setAddEmployeesuccess] = useState(false);
@@ -299,8 +349,136 @@ const Settings = () => {
         setTimeout(() => setPasswordFailBlank(false), 1500);
     };
 
+    const [editRoleModalsuccess, setEditRolesuccess] = useState(false);
+    const [editRoleModalFail, setEditRoleFail] = useState(false);
+
+    const editRolesuccessFun = () => {
+        setEditRolesuccess(true);
+        setTimeout(() => setEditRolesuccess(false), 1500);
+    };
+
+    const editRoleFailFun = () => {
+        setEditRoleFail(true);
+        setTimeout(() => setEditRoleFail(false), 1500);
+    };
+
+    const [roleModalEdit, setRoleModalEdit] = useState(false)
+    const roleModalFunEdit = () => {
+
+        setRoleModalEdit(false)
+    }
+    const roleModalFunBtnEdit = () => setRoleModalEdit(true)
+
+    const [editEmployeeModalsuccess, setEditEmployeesuccess] = useState(false);
+    const [editEmployeeModalFail, setEditEmployeeFail] = useState(false);
+
+    const editEmployeesuccessFun = () => {
+        setEmployeeModalEdit(false)
+        setEditEmployeesuccess(true);
+        setTimeout(() => setEditEmployeesuccess(false), 1500);
+    };
+
+    const editEmployeeFailFun = () => {
+        setEmployeeModalEdit(false)
+        setEditEmployeeFail(true);
+        setTimeout(() => setEditEmployeeFail(false), 1500);
+    };
+
+    const [employeeModalEdit, setEmployeeModalEdit] = useState(false)
+
+    const employeeModalFunEdit = () => {
+        setEmployeeEditName('')
+        setEmployeeEditPhone('')
+        setEmployeeEditRole('')
+        setEmployeeModalEdit(false)
+    }
+
+    const employeeModalFunBtnEdit = () => setEmployeeModalEdit(true)
+
+    const [employeeId, setEmployeeId] = useState('')
+    const [employeeAccId, setEmployeeAccId] = useState('')
+
+    const handleEditEmployee = (id, accId, jina, phone, role) => {
+        setEmployeeEditName(jina)
+        setEmployeeEditPhone(phone)
+        setEmployeeEditRole(role)
+        setEmployeeAccId(accId)
+        setEmployeeId(id)
+        employeeModalFunBtnEdit()
+    }
+
+    const handleDeleteEmployeeModal = (id, accId, jina, phone, role) => {
+        setEmployeeEditName(jina)
+        setEmployeeEditPhone(phone)
+        setEmployeeEditRole(role)
+        setEmployeeAccId(accId)
+        setEmployeeId(id)
+        employeeModalFunBtnDelete()
+    }
+
+
+
+    const [employeeModalDelete, setEmployeeModalDelete] = useState(false)
+
+    const employeeModalFunDelete = () => {
+        setEmployeeEditName('')
+        setEmployeeEditPhone('')
+        setEmployeeEditRole('')
+        setEmployeeModalDelete(false)
+    }
+
+    const employeeModalFunBtnDelete = () => setEmployeeModalDelete(true)
+
+
+
+    const editEmployeeFun = async () => {
+
+        if (employeeEditName && employeeEditPhone && employeeEditRole) {
+
+            try {
+                const dbRef = ref(db, `user/accounts/${employeeAccId}`);
+                await update(dbRef, {
+                    Name: employeeEditName,
+                    Role: employeeEditRole,
+                    Phone: employeeEditPhone,
+                });
+
+                const dbRef1 = ref(db, `web/pos/${Id}/employees/${employeeId}`);
+                await update(dbRef1, {
+
+                    Name: employeeEditName,
+                    Phone: employeeEditPhone,
+                    Role: employeeEditRole,
+                });
+
+                setEmployeeEditName('')
+                setEmployeeEditPhone('')
+                setEmployeeEditRole('')
+                setEmployeeAccId('')
+                editEmployeesuccessFun()
+            }
+            catch {
+                console.log('did not edit')
+                editEmployeeFailFun()
+            }
+        }
+        else {
+            console.log('fill all fields')
+            editAdminFailBlankFun()
+        }
+
+    }
+    const rolePages = {
+        Admin: ["Dashboard", "Inventory", "Receipts", "Debt", "Reports", "Suppliers", "Settings"],
+        Manager: ["Inventory", "Receipts", "Debt", "Reports", "Suppliers"],
+        Cashier: ["Dashboard", "Receipts", "Debt"],
+    };
+
+
 
     return (
+
+        
         <div className={`min-h-screen 
         ${theme === "Dark"
                 ? "text-white "
@@ -335,21 +513,6 @@ const Settings = () => {
                         />
 
                         <div className="flex flex-col md:flex-row md:gap-10">
-                            <div className="w-full md:w-1/2">
-                                <label htmlFor="email" className="block font-medium mb-2">
-                                    Email:
-                                </label>
-                                <input
-                                    type="email"
-                                    id="email"
-                                    placeholder="Edit your email"
-                                    className={`w-full rounded-md px-3 py-2 mb-4
-          ${theme === "Dark" ? "bg-gray-300" : "border text-black shadow-lg"}
-        `}
-                                    value={userEmail}
-                                    onChange={(e) => setUserEmail(e.target.value)}
-                                />
-                            </div>
 
                             <div className="w-full md:w-1/2">
                                 <label htmlFor="phone" className="block font-medium mb-2">
@@ -413,40 +576,90 @@ const Settings = () => {
                     `}>
                     <h2 className="text-lg font-bold mb-4">Manage Employees</h2>
                     <div className="mb-4">
+
+                        {/* EMPLOYEE NAME */}
                         <input
                             type="text"
                             placeholder="Employee Name"
                             value={employeeName}
                             onChange={(e) => setEmployeeName(e.target.value)}
-                            className={` rounded px-3 py-3 w-full mb-3 
-                                ${theme === "Dark"
-                                    ? "bg-gray-300"
-                                    : "border text-black shadow-lg "
-                                }
-                                `}
+                            className={`rounded px-3 py-3 w-full mb-3 
+            ${theme === "Dark"
+                                    ? "bg-gray-300 text-black"
+                                    : "border text-black shadow-lg"}
+        `}
                         />
-                        <input
-                            type="number"
-                            placeholder="Phone Number"
-                            value={employeePhoneInput}
-                            onChange={(e) => setemployeePhoneInput(e.target.value)}
-                            className={` rounded px-3 py-3 w-full mb-2 
-                                           ${theme === "Dark"
-                                    ? "bg-gray-300"
-                                    : "border text-black shadow-lg "
-                                }
-                                `}
-                        />
+
+                        {/* EMAIL + PHONE ON SAME LINE */}
+                        <div className="flex gap-3 mb-3">
+                            <input
+                                type="text"
+                                placeholder="Phone Number"
+                                value={employeePhoneInput}
+                                onChange={(e) => setemployeePhoneInput(e.target.value)}
+                                className={`rounded px-3 py-3 w-full
+                ${theme === "Dark"
+                                        ? "bg-gray-300 text-black"
+                                        : "border text-black shadow-lg"}
+            `}
+                            />
+                            <input
+                                type="email"
+                                placeholder="Email"
+                                value={employeeEmail}
+                                onChange={(e) => setEmployeeEmail(e.target.value)}
+                                className={`rounded px-3 py-3 w-full
+                ${theme === "Dark"
+                                        ? "bg-gray-300 text-black"
+                                        : "border text-black shadow-lg"}
+            `}
+                            />
+                        </div>
+
+                        {/* DROPDOWN + PASSWORD ON SAME LINE */}
+                        <div className="flex gap-3 mb-3">
+                            {/* ROLE DROPDOWN */}
+                            <select
+                                value={employeeRole}
+                                onChange={(e) => setEmployeeRole(e.target.value)}
+                                className={`rounded px-3 py-3 w-full 
+                ${theme === "Dark"
+                                        ? "bg-gray-300 text-black"
+                                        : "border text-black shadow-lg"}
+            `}
+                            >
+                                <option value="">Select Role</option>
+                                <option value="Admin">Admin</option>
+                                <option value="Manager">Manager</option>
+                                <option value="Cashier">Cashier</option>
+                            </select>
+
+                            {/* PASSWORD */}
+                            <input
+                                type="password"
+                                placeholder="Password ... 6+ characters.."
+                                value={employeePassword}
+                                onChange={(e) => setEmployeePassword(e.target.value)}
+                                className={`rounded px-3 py-3 w-full 
+                ${theme === "Dark"
+                                        ? "bg-gray-300 text-black"
+                                        : "border text-black shadow-lg"}
+            `}
+                            />
+                        </div>
+
+                        {/* BUTTON */}
                         <button
                             onClick={handleAddEmployee}
-                            className={`py-2 px-4 rounded my-2
-                               ${theme === "Dark"
-                                    ? "text-white  bg-blue-800  hover:bg-blue-600   "
-                                    : "bg-blue-600 text-white   hover:bg-blue-800"
-                                }`}
+                            className={`py-2 px-4 rounded my-2 w-1/4 font-semibold
+            ${theme === "Dark"
+                                    ? "text-white bg-blue-800 hover:bg-blue-600"
+                                    : "bg-blue-600 text-white hover:bg-blue-800"}
+        `}
                         >
                             Add Employee
                         </button>
+
                     </div>
 
                 </section>
@@ -487,43 +700,118 @@ const Settings = () => {
                 </section>
 
                 <section
-                    className={`py-4 px-4  
-                            ${theme === "Dark"
+                    className={`py-4 px-4
+    ${theme === "Dark"
                             ? "text-white border rounded-xl border-blue-800"
-                            : "bg-gray-100 text-black  rounded-md  shadow-xl "
+                            : "bg-gray-100 text-black rounded-md shadow-xl"
                         }
-                                  `}>
-                    <h2 className="text-lg font-bold mb-4">Employees</h2>
-                    <ul>
+  `}
+                >
+                    {/* Header */}
+                    <div className="flex justify-between items-center mb-4">
+                        <h2 className="text-lg font-bold">Employees</h2>
+
+                        <button
+                            className={`px-3 py-1 rounded
+        ${theme === "Dark"
+                                    ? "text-white bg-green-800 hover:bg-green-600"
+                                    : "bg-green-600 text-white hover:bg-green-800"
+                                }
+      `}
+                            onClick={() => roleModalFunBtnEdit()}
+                        >
+                            Manage Roles
+                        </button>
+                    </div>
+
+                    {/* Column Titles */}
+                    <div
+                        className={`grid grid-cols-12 gap-2 px-3 py-2 mb-2 text-sm font-semibold
+      ${theme === "Dark"
+                                ? "text-gray-200 border-b border-blue-800"
+                                : "text-gray-600 border-b border-gray-300"
+                            }
+    `}
+                    >
+                        <div className="col-span-2">Name</div>
+                        <div className="col-span-2">Phone</div>
+                        <div className="col-span-2">Role</div>
+                         <div className="col-span-2">Email</div>
+                          <div className="col-span-2">Password</div>
+                        <div className="col-span-2 ">Actions</div>
+                    </div>
+
+                    {/* Employees List */}
+                    <ul className="space-y-2">
                         {employees && employees.map((employee, index) => (
                             <li
                                 key={index}
-                                className={`flex justify-between items-center mb-2 p-2 bg-gray-100 border rounded
-
-                                     ${theme === "Dark"
-                                        ? " text-black bg-gray-300"
-                                        : " bg-gray-100 "
-                                    }`}
+                                className={`grid grid-cols-12 items-center gap-2 p-3 border rounded
+          ${theme === "Dark"
+                                        ? "bg-gray-300 text-black"
+                                        : "bg-gray-100"
+                                    }
+        `}
                             >
-                                <span>
-                                    {employee.Name} - {employee.Phone}
-                                </span>
-                                <button
-                                    onClick={() => handleRemoveEmployee(employee.id)}
-                                    className={` px-2 py-1 rounded
+                                {/* Name */}
+                                <div className="col-span-2 font-medium truncate">
+                                    {employee.Name}
+                                </div>
 
-                                    ${theme === "Dark"
-                                            ? "text-white  bg-red-800  hover:bg-red-600 "
-                                            : "bg-red-600 text-white  hover:bg-red-780  "
-                                        }`}
-                                >
-                                    Remove
-                                </button>
+                                {/* Phone */}
+                                <div className="col-span-2 text-sm truncate">
+                                    {employee.Phone}
+                                </div>
+
+                                {/* Role */}
+                                <div className="col-span-2 text-sm font-semibold">
+                                    {employee.Role}
+                                </div>
+
+                                <div className="col-span-2 text-sm font-semibold">
+                                    {employee.Email}
+                                </div>
+
+                                <div className="col-span-2 text-sm font-semibold">
+                                    {employee.Password}
+                                </div>
+
+
+                                {/* Actions */}
+                                <div className="col-span-2 flex justify-end gap-2">
+                                    <button
+                                        onClick={() => { handleEditEmployee(employee.id, employee.AccountId, employee.Name, employee.Phone, employee.Role) }}
+                                        className={`px-2 py-1 rounded
+              ${theme === "Dark"
+                                                ? "text-white bg-blue-800 hover:bg-blue-600"
+                                                : "bg-blue-600 text-white hover:bg-blue-800"
+                                            }
+            `}
+                                    >
+                                        Edit
+                                    </button>
+
+
+                                    {employee.Password &&
+                                        <button
+                                            onClick={() => { handleDeleteEmployeeModal(employee.id, employee.AccountId, employee.Name, employee.Phone, employee.Role) }}
+                                            className={`px-2 py-1 rounded
+              ${theme === "Dark"
+                                                    ? "text-white bg-red-800 hover:bg-red-600"
+                                                    : "bg-red-600 text-white hover:bg-red-800"
+                                                }
+            `}
+                                        >
+                                            Remove
+                                        </button>}
+
+
+                                </div>
                             </li>
                         ))}
                     </ul>
-
                 </section>
+
 
 
             </div>
@@ -562,7 +850,328 @@ const Settings = () => {
             )}
 
 
+            {/* Employee edit  */}
+            {employeeModalEdit && (
+                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
+                    <div className={` p-6 rounded-xl shadow w-96 
+                                    ${theme === "Dark"
+                            ? " bg-[#171941] "
+                            : " bg-white "
+                        }`
+                    }>
+                        <h2 className="text-lg font-bold mb-4 text-center">Edit Employee Details</h2>
+
+                        <div className="space-y-3">
+                            <div className="relative">
+                                <input
+                                    type="text"
+                                    placeholder="Name"
+                                    className="w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
+                                    style={{ color: "#000000" }}
+                                    value={employeeEditName}
+                                    onChange={(e) => setEmployeeEditName(e.target.value)}
+                                />
+                                <FaUser className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
+                            </div>
+                            <div className="relative ">
+                                <input
+                                    type="text"
+                                    placeholder="Phone Number"
+                                    className=" p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
+                                    style={{ color: "#000000" }}
+                                    value={employeeEditPhone}
+                                    onChange={(e) => setEmployeeEditPhone(e.target.value)}
+                                />
+                                < FaPhoneAlt className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
+                            </div>
+
+                            <div className="relative ">
+                                <select
+                                    value={employeeEditRole}
+                                    onChange={(e) => setEmployeeEditRole(e.target.value)}
+                                    className={`rounded px-3 py-3 w-full 
+                ${theme === "Dark"
+                                            ? "bg-gray-300 text-black"
+                                            : "border text-black shadow-lg"}
+            `}
+                                >
+                                    <option value="">Select Role</option>
+                                    <option value="Admin">Admin</option>
+                                    <option value="Manager">Manager</option>
+                                    <option value="Cashier">Cashier</option>
+                                </select>
+                            </div>
+
+                        </div>
+
+                        <div className=" flex flex-row justify-evenly">
+                            <button
+                                className={` text-white px-4 py-2 rounded  mt-4 
+                                            
+                                          ${theme === "Dark"
+                                        ? "bg-green-800  hover:bg-green-600"
+                                        : "bg-green-600  hover:bg-green-800 "
+                                    }`}
+                                onClick={editEmployeeFun}
+                            >
+                                Edit Employee
+                            </button>
+                            <button
+                                className={` text-white px-4 py-2 rounded mt-4
+                                              ${theme === "Dark"
+                                        ? "bg-red-800  hover:bg-red-600"
+                                        : "bg-red-600  hover:bg-red-800 "
+                                    }`}
+                                onClick={employeeModalFunEdit}
+                            >
+                                Cancel
+                            </button>
+                        </div>
+
+                    </div>
+                </div>
+            )}
+
+            {/* Manage Roles  */}
+
+            {roleModalEdit && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-80">
+                    <div
+                        className={`p-6 rounded-2xl shadow-xl w-[420px]
+                ${theme === "Dark" ? "bg-[#171941] text-white" : "bg-white text-black"}
+            `}
+                    >
+                        {/* Header */}
+                        <h2 className="text-xl font-bold mb-5 text-center">
+                            User Roles & Permissions
+                        </h2>
+
+                        {/* Roles */}
+                        <div className="space-y-4">
+                            {Object.entries(rolePages).map(([role, pages]) => (
+                                <div
+                                    key={role}
+                                    className={`rounded-xl p-4 border
+                            ${theme === "Dark"
+                                            ? "border-gray-700 bg-[#1f224f]"
+                                            : "border-gray-200 bg-gray-50"
+                                        }
+                        `}
+                                >
+                                    {/* Role title */}
+                                    <div className="flex items-center justify-between mb-3">
+                                        <span className="font-semibold text-lg">
+                                            {role}
+                                        </span>
+                                        <span
+                                            className={`text-xs px-3 py-1 rounded-full
+                                    ${role === "Admin"
+                                                    ? "bg-red-600 text-white"
+                                                    : role === "Manager"
+                                                        ? "bg-blue-600 text-white"
+                                                        : "bg-green-600 text-white"
+                                                }
+                                `}
+                                        >
+                                            {pages.length} Pages
+                                        </span>
+                                    </div>
+
+                                    {/* Pages */}
+                                    <div className="flex flex-wrap gap-2">
+                                        {pages.map((page) => (
+                                            <span
+                                                key={page}
+                                                className={`text-xs px-3 py-1 rounded-full
+                                        ${theme === "Dark"
+                                                        ? "bg-gray-800 text-gray-200"
+                                                        : "bg-white border text-gray-700"
+                                                    }
+                                    `}
+                                            >
+                                                {page}
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        {/* Footer */}
+                        <div className="flex justify-end mt-6">
+                            <button
+                                className={`px-6 py-2 rounded-lg font-medium
+                        ${theme === "Dark"
+                                        ? "bg-red-800 hover:bg-red-600 text-white"
+                                        : "bg-red-600 hover:bg-red-800 text-white"
+                                    }
+                    `}
+                                onClick={roleModalFunEdit}
+                            >
+                                Back
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {employeeModalDelete && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-80">
+                    <div
+                        className={`p-6 rounded-2xl shadow-xl w-96
+                ${theme === "Dark" ? "bg-[#171941] text-white" : "bg-white text-black"}
+            `}
+                    >
+                        {/* Title */}
+                        <h2 className="text-lg font-bold mb-4 text-center">
+                            Delete Employee
+                        </h2>
+
+                        {/* Employee Details */}
+                        <div
+                            className={`mt-4 rounded-xl p-4 space-y-3 border
+                    ${theme === "Dark"
+                                    ? "bg-[#1f224f] border-gray-700"
+                                    : "bg-gray-50 border-gray-200"
+                                }
+                `}
+                        >
+                            <div className="flex justify-between text-sm">
+                                <span className="font-medium opacity-70">Name</span>
+                                <span className="font-semibold">{employeeEditName}</span>
+                            </div>
+
+                            <div className="flex justify-between text-sm">
+                                <span className="font-medium opacity-70">Phone</span>
+                                <span className="font-semibold">{employeeEditPhone}</span>
+                            </div>
+
+                            <div className="flex justify-between text-sm">
+                                <span className="font-medium opacity-70">Role</span>
+                                <span
+                                    className={`px-3 py-1 rounded-full text-xs font-semibold
+                            ${theme === "Dark"
+                                            ? "bg-gray-800 text-gray-200"
+                                            : "bg-white border text-gray-700"
+                                        }
+                        `}
+                                >
+                                    {employeeEditRole}
+                                </span>
+                            </div>
+                        </div>
+
+                        {/* Warning */}
+                        <p className="text-xs text-center mt-3 opacity-70">
+                            This action cannot be undone.
+                        </p>
+
+                        {/* Actions */}
+                        <div className="flex justify-evenly mt-6">
+                            <button
+                                className={`text-white px-5 py-2 rounded-lg
+                        ${theme === "Dark"
+                                        ? "bg-green-800 hover:bg-green-600"
+                                        : "bg-green-600 hover:bg-green-800"
+                                    }
+                    `}
+                                onClick={() =>
+                                    handleRemoveEmployee(employeeId, employeeAccId)
+                                }
+                            >
+                                Delete
+                            </button>
+
+                            <button
+                                className={`text-white px-5 py-2 rounded-lg
+                        ${theme === "Dark"
+                                        ? "bg-red-800 hover:bg-red-600"
+                                        : "bg-red-600 hover:bg-red-800"
+                                    }
+                    `}
+                                onClick={employeeModalFunDelete}
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Auto-Close Employees */}
+
+
+            {editRoleModalsuccess && (
+                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
+                    <div className={` p-6 rounded-xl 
+                    
+                     ${theme === "Dark"
+                            ? " bg-[#171941] "
+                            : " bg-white shadow-lg "
+                        }`}>
+                        <div className='flex justify-center'>
+
+                            <TiTick className='text-green-600 text-4xl  ' />
+                            <h2 className="text-lg font-bold mb-4">Success</h2>
+                        </div>
+                        <p>Roles Saved</p>
+                    </div>
+                </div>
+            )}
+
+            {editRoleModalFail && (
+                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
+                    <div className={` p-6 rounded-xl 
+                    
+                     ${theme === "Dark"
+                            ? " bg-[#171941] "
+                            : " bg-white shadow-lg "
+                        }`}>
+                        <div className='flex justify-center'>
+                            <TbXboxX className='text-red-600 text-3xl   ' />
+                            <h2 className="text-lg font-bold mb-4 mx-1">Failed</h2>
+                        </div>
+                        <p>Roles were not Saved</p>
+                    </div>
+                </div>
+            )}
+
+
+            {editEmployeeModalsuccess && (
+                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
+                    <div className={` p-6 rounded-xl 
+                    
+                     ${theme === "Dark"
+                            ? " bg-[#171941] "
+                            : " bg-white shadow-lg "
+                        }`}>
+                        <div className='flex justify-center'>
+
+                            <TiTick className='text-green-600 text-4xl  ' />
+                            <h2 className="text-lg font-bold mb-4">Success</h2>
+                        </div>
+                        <p>Employee  was Edited</p>
+                    </div>
+                </div>
+            )}
+
+            {editEmployeeModalFail && (
+                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
+                    <div className={` p-6 rounded-xl 
+                    
+                     ${theme === "Dark"
+                            ? " bg-[#171941] "
+                            : " bg-white shadow-lg "
+                        }`}>
+                        <div className='flex justify-center'>
+                            <TbXboxX className='text-red-600 text-3xl   ' />
+                            <h2 className="text-lg font-bold mb-4 mx-1">Failed</h2>
+                        </div>
+                        <p>Edit was NOT suceessful</p>
+                    </div>
+                </div>
+            )}
+
             {addEmployeeModalsuccess && (
                 <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
                     <div className={` p-6 rounded-xl 
@@ -641,7 +1250,7 @@ const Settings = () => {
                             : " bg-white shadow-lg "
                         }`}>
                         <div className='flex justify-center'>
-                            <TbXboxX className='text-red-600 text-3xl   ' />
+                            <TbXboxX className='text-red-600 text-3xl' />
                             <h2 className="text-lg font-bold mb-4 mx-1">Failed</h2>
                         </div>
                         <p>Employee was not Deleted</p>

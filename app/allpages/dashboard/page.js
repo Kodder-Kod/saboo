@@ -1,11 +1,12 @@
 "use client"
+import axios from 'axios';
 import React, { useState, useEffect } from "react";
 import { ref, push, update } from 'firebase/database';
 import { MdEmail } from "react-icons/md"
 import { db, } from "../../../config";
 import { FaUser, FaTerminal, FaClock, FaBox, FaList, FaFile, FaEject, FaProductHunt, FaBoxOpen, FaExpand, FaFolder, FaTags } from "react-icons/fa";
 import { useUserCategories } from "@/app/componets/zustand/categories";
-import { useUserEmail, useUserID, useUserName, useUserPhone } from "@/app/componets/zustand/profile";
+import { useUserAccountName, useUserEmail, useUserID, useUserName, useUserPhone } from "@/app/componets/zustand/profile";
 import { useUserItems, useUserItemsData } from "@/app/componets/zustand/items";
 import { useUserEmployee } from "@/app/componets/zustand/employees";
 import itemsdata from "@/app/data/items";
@@ -28,6 +29,7 @@ const Dashboard = () => {
   const items = useUserItems((state) => state.userItems)
 
   const bizName = useUserName((state) => state.userName)
+  const userAccountName = useUserAccountName((state) => state.userAccountName)
 
   const bizEmail = useUserEmail((state) => state.userEmail)
   const bizPhone = useUserPhone((state) => state.userPhone)
@@ -37,17 +39,17 @@ const Dashboard = () => {
   const theme = useUserTheme((state) => state.userTheme)
 
   // State to track the selected category
-  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [selectedCategory, setSelectedCategory] = useState("Canteen");
 
   /////// Select box   mostly for employees
   const [selectEmployee, setSelectEmployee] = useState("");
   const [ticketName, setTicketName] = useState('');
 
-
+  /// Cart functions 
+  const [cart, setCart] = useState([]);
+  const [total, setTotal] = useState(0);
 
   const [searchTerm, setSearchTerm] = useState("");
-
-
 
   const selectCat = (catname) => {
     if (catname === selectedCategory) {
@@ -86,6 +88,7 @@ const Dashboard = () => {
   const [sendModal, setSendModal] = useState(false);
   const [receiptModal, setReceiptModal] = useState(false);
 
+
   const receiptModalFun = () => setReceiptModal(false);
 
   const sendModalFun = () => {
@@ -101,11 +104,36 @@ const Dashboard = () => {
     setTicketModal(false);
   }
 
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [sendMpesa, setSendMpesa] = useState(false);
+  const sendMpesaFun = () => {
+    setSelectEmployee("")
+    setTicketName('')
+    setSendMpesa(false);
+  }
+
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    console.log("total:", total, "type:", typeof total);
+    console.log("total:", phoneNumber, "type:", typeof phoneNumber);
+
+    try {
+      await axios.post('/api/mpesa', { phoneNumber, total });
+      //  setMessage("STK Push sent. Enter PIN on your phone!");
+    } catch (err) {
+      const errorMessage = err.response?.data?.message || 'Payment failed.';
+      console.log(err.response?.data?.message)
+
+    } finally {
+      console.log("finally")
+      //  setLoading(false);
+    }
+  };
 
 
   const receiptDetailsModalFun = () => {
-    set('')
-
 
     setreceiptDetailsModal(false);
   }
@@ -140,80 +168,68 @@ const Dashboard = () => {
   }, []);
 
 
-
-
   const receiptDetailsClose = () => {
     setReceiptModal(true);
 
     setreceiptDetailsModal(false)
   }
 
-
   // const cart = useUserCartReceipt((state) => state.userCartReceipt)
 
-  /// Cart functions 
-  const [cart, setCart] = useState([]);
-  const [total, setTotal] = useState(0);
 
+const addToCart = (item) => {
+  const unlimited = item.Stock == "N/A";
 
-  const addToCart = (item) => {
+  // If stock is numbered and zero → block
+  if (!unlimited && item.Stock <= 0) {
+    itemOutStockFun();
+    return;
+  }
 
+  const existingItem = cart.find(
+    (cartItem) => cartItem.Name === item.Name
+  );
 
-    if (item.Stock > 0) {
-      const existingItem = cart.find((cartItem) => cartItem.Name === item.Name);
-
-      // Check if the stock in cart has reached the store stock
-      const stockCheck = existingItem ? existingItem.stock >= item.Stock : false;
-
-      if (existingItem) {
-        if (stockCheck) {
-          itemMaxFun();
-        } else {
-          setCart(
-            cart.map((cartItem) =>
-              cartItem.Name === item.Name
-                ? { ...cartItem, stock: cartItem.stock + 1 }
-                : cartItem
-            )
-          );
-
-          setTotal(total + parseFloat(item.Price));
-
-        }
-      } else {
-        setCart([...cart, { ...item, stock: 1 }]);
-
-        setTotal(total + parseFloat(item.Price));
-
-      }
-
-    } else {
-      itemOutStockFun();
-    }
-  };
-
-  const handleIncrease = (item) => {
-
-    if (item.stock >= item.Stock) {
-
+  if (existingItem) {
+    // Numbered stock limit check
+    if (!unlimited && existingItem.stock >= item.Stock) {
       itemMaxFun();
-    }
-    else {
-      setCart(
-        cart.map((cartItem) =>
-          cartItem.Name === item.Name
-            ? { ...cartItem, stock: cartItem.stock + 1 }
-            : cartItem
-        )
-      );
-
-
-
-      setTotal(total + parseFloat(item.Price));
-
+      return;
     }
 
-  };
+    setCart(
+      cart.map((cartItem) =>
+        cartItem.Name === item.Name
+          ? { ...cartItem, stock: cartItem.stock + 1 }
+          : cartItem
+      )
+    );
+  } else {
+    setCart([...cart, { ...item, stock: 1 }]);
+  }
+
+  setTotal(total + parseFloat(item.Price));
+};
+
+const handleIncrease = (item) => {
+  const unlimited = item.Stock == "N/A";
+
+  if (!unlimited && item.stock >= item.Stock) {
+    itemMaxFun();
+    return;
+  }
+
+  setCart(
+    cart.map((cartItem) =>
+      cartItem.Name === item.Name
+        ? { ...cartItem, stock: cartItem.stock + 1 }
+        : cartItem
+    )
+  );
+
+  setTotal(total + parseFloat(item.Price));
+};
+
 
   const handleDecrease = (item) => {
     if (item.stock > 1) {
@@ -224,11 +240,7 @@ const Dashboard = () => {
             : cartItem
         )
       );
-
-
-
       setTotal(total - parseFloat(item.Price));
-
     } else {
       handleRemove(item);
     }
@@ -236,34 +248,25 @@ const Dashboard = () => {
 
   const handleRemove = (item) => {
     setCart(cart.filter((cartItem) => cartItem.Name !== item.Name));
-
-
-    setTotal(total - parseFloat(item.Price) * item.stock);
-
+    setTotal(total - parseFloat(item.Price) * item.stock)
 
   };
 
-
   ///ticket function 
   const handleticket = () => {
-
     if (Id) {
-
-      if (selectEmployee && cart && ticketName) {
+      if (cart && ticketName) {
         if (total == 0) {
-
           console.log("total is zero")
           ticketfailTotal()
         }
-
         else {
           try {
             const dbRef = ref(db, `web/pos/${Id}/ticket/`);
-
             const newbranchRef = push(dbRef, {
 
               Name: ticketName,
-              EmployeeID: selectEmployee,
+              EmployeeID: userAccountName,
               Cart: cart,
               Total: total,
               Date: Date.now()
@@ -274,7 +277,7 @@ const Dashboard = () => {
             ticketModalFun()
             handleCancel()
             ticketSuccess()
-            updateStockInDatabase();
+            updateStockInDatabase(Id);
 
           }
           catch {
@@ -284,9 +287,7 @@ const Dashboard = () => {
           }
         }
       }
-
       else {
-
         console.log("did not select employee ")
         ticketModalFun()
         ticketFailEmployee()
@@ -296,20 +297,17 @@ const Dashboard = () => {
 
   };
 
-
   const generateRandomHex = () => {
     const receiptNumber1 = 'MRCS' + Math.floor(100000 + Math.random() * 900000);
     return receiptNumber1;
   };
 
 
-
   //// send cart to the database 
   const handleSend = () => {
-
     if (Id) {
 
-      if (selectEmployee && cart) {
+      if (cart) {
         if (total == 0) {
 
           console.log("total is zero")
@@ -320,12 +318,11 @@ const Dashboard = () => {
           try {
             const hexTicket = generateRandomHex();
 
-
             const dbRef = ref(db, `web/pos/${Id}/cart/`);
 
             const newbranchRef = push(dbRef, {
 
-              EmployeeID: selectEmployee,
+              EmployeeID: userAccountName,
               CashSale: hexTicket,
               Cart: cart,
               Total: total,
@@ -353,8 +350,6 @@ const Dashboard = () => {
         sendFailEmployee()
       }
     }
-
-
   };
 
   const handleCancel = () => {
@@ -366,18 +361,27 @@ const Dashboard = () => {
 
 
   /// Update stock
-  const updateStockInDatabase = async (id) => {
-    try {
-      const updates = {};
-      cart.forEach((cartItem) => {
-        updates[`web/pos/${id}/items/${cartItem.id}/Stock`] = cartItem.Stock - cartItem.stock; // Update stock in the database
-      });
-      await update(ref(db), updates);
-      console.log("Stock updated successfully");
-    } catch (error) {
-      console.error("Error updating stock:", error);
-    }
-  };
+ const updateStockInDatabase = async (id) => {
+  try {
+    const updates = {};
+
+    cart.forEach((cartItem) => {
+      if (cartItem.Stock === "N/A") {
+        // Do not subtract for N/A, keep as N/A
+        updates[`web/pos/${id}/items/${cartItem.id}/Stock`] = "N/A";
+      } else {
+        // Normal numbered stock
+        updates[`web/pos/${id}/items/${cartItem.id}/Stock`] = cartItem.Stock - cartItem.stock;
+      }
+    });
+
+    await update(ref(db), updates);
+    console.log("Stock updated successfully");
+  } catch (error) {
+    console.error("Error updating stock:", error);
+  }
+};
+
 
 
   ////  Auto close modals
@@ -448,12 +452,7 @@ const Dashboard = () => {
     setTimeout(() => setItemOutStockModalFail(false), 1000);
   };
 
-
-
-
-
   ///////////////////////////////////////////////////////////////////////////////////////////
-
 
   const totalItems = cart.length;
   const totalQty = cart.reduce((sum, item) => sum + parseInt(item.stock), 0);
@@ -481,6 +480,37 @@ const Dashboard = () => {
 
   const format = (val) => val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
+
+  const handleSort = (key) => {
+    let direction = "asc";
+    if (sortConfig.key === key && sortConfig.direction === "asc") {
+      direction = "desc";
+    }
+    setSortConfig({ key, direction });
+  };
+
+
+  const sortedItems = React.useMemo(() => {
+    if (!filteredItems) return [];
+
+    if (!sortConfig.key) return filteredItems;
+
+    return [...filteredItems].sort((a, b) => {
+      const { key, direction } = sortConfig;
+
+      if (key === "Name") {
+        if (a[key] < b[key]) return direction === "asc" ? -1 : 1;
+        if (a[key] > b[key]) return direction === "asc" ? 1 : -1;
+        return 0;
+      } else {
+        // numeric sorting for Stock or Price
+        return direction === "asc"
+          ? a[key] - b[key]
+          : b[key] - a[key];
+      }
+    });
+  }, [filteredItems, sortConfig]);
 
 
 
@@ -499,12 +529,12 @@ const Dashboard = () => {
         <div className="flex flex-col md:flex-row flex-grow rounded">
 
           {/* Sidebar */}
-          <aside className="hidden sm:block w-full md:w-1/4 p-4 rounded-lg shadow-xl border-b md:border-b-0 md:border-r">
+          <aside className=" w-full md:w-1/6 p-4 rounded-lg shadow-xl border-b md:border-b-0 md:border-r">
 
             <h3 className="text-lg font-bold mb-4 text-center ">
               Categories</h3>
 
-            <div className="grid grid-cols-1 gap-2 px-10 pt-2 overflow-y-auto "
+            <div className="grid md:grid-cols-1 grid-cols-2 gap-2 px-2 pt-2 overflow-y-auto "
 
             >
               {categories && categories.map((category, index) => (
@@ -545,12 +575,48 @@ const Dashboard = () => {
           </aside>
 
           {/* Items */}
-          <section className="w-full md:w-2/4 p-4 rounded-lg">
-
+          <section className="w-full md:w-1/2 p-4 rounded-lg">
 
             {/* Title + Search */}
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold">Items</h3>
+              <h3 className="text-lg font-bold">Items in {selectedCategory}</h3>
+
+
+              <div className="flex gap-2 mb-4">
+                <button
+                  className={`px-3 py-1 rounded-lg 
+      ${theme === "Dark"
+                      ? "text-white border border-blue-800 hover:bg-blue-600"
+                      : "bg-blue-600 text-white hover:bg-blue-400"
+                    }`}
+                  onClick={() => handleSort("Name")}
+                >
+                  Name {sortConfig.key === "Name" ? (sortConfig.direction === "asc" ? "▲" : "▼") : ""}
+                </button>
+
+                <button
+                  className={`px-3 py-1 rounded-lg 
+      ${theme === "Dark"
+                      ? "text-white border border-blue-800 hover:bg-blue-600"
+                      : "bg-blue-600 text-white hover:bg-blue-400"
+                    }`}
+                  onClick={() => handleSort("Stock")}
+                >
+                  Stock {sortConfig.key === "Stock" ? (sortConfig.direction === "asc" ? "▲" : "▼") : ""}
+                </button>
+
+                <button
+                  className={`px-3 py-1 rounded-lg 
+      ${theme === "Dark"
+                      ? "text-white border border-blue-800 hover:bg-blue-600"
+                      : "bg-blue-600 text-white hover:bg-blue-400"
+                    }`}
+                  onClick={() => handleSort("Price")}
+                >
+                  Price {sortConfig.key === "Price" ? (sortConfig.direction === "asc" ? "▲" : "▼") : ""}
+                </button>
+              </div>
+
 
               <input
                 type="text"
@@ -571,7 +637,7 @@ const Dashboard = () => {
               <div className="grid grid-cols-4 gap-1 overflow-y-auto "
 
               >
-                {filteredItems && filteredItems.map((item, index) => (
+                {sortedItems.map((item, index) => (
                   <button
                     key={index}
                     className={`p-5  shadow  rounded-lg text-sm mr-1
@@ -611,7 +677,7 @@ const Dashboard = () => {
           </section>
 
           {/* Cart */}
-          <section className={`w-full md:w-1/4 p-4 border-t md:border-t-0 md:border-l  rounded-lg
+          <section className={`w-full md:w-1/3 p-4 border-t md:border-t-0 md:border-l rounded-lg
           ${theme === "Dark"
               ? "text-white   "
               : "bg-gray-300  "
@@ -626,7 +692,7 @@ const Dashboard = () => {
             >
               <div className="w-1/10 text-center">Unit</div>
               <div className="w-2/5 text-center">Name</div>
-              <div className="w-1/5 text-center">Price</div>
+              <div className="w-1/5 text-left">Price</div>
               <div className="w-1/5 text-center">Actions</div>
             </div>
 
@@ -645,7 +711,7 @@ const Dashboard = () => {
                   <div className="w-1/5 text-center">{(parseInt(item.stock) * parseInt(item.Price)).toLocaleString()}</div>
                   <div className="w-3/10 flex justify-between">
                     <button
-                      className={` py-1 px-2  rounded  
+                      className={` py-0 px-3 text-lg  rounded   
                       ${theme === "Dark"
                           ? "text-white  bg-green-800  hover:bg-green-600   "
                           : "bg-green-600 text-white   hover:bg-green-800"
@@ -655,7 +721,7 @@ const Dashboard = () => {
                       +
                     </button>
                     <button
-                      className={` py-1 px-2 mx-1 rounded
+                      className={`  py-0 px-3 text-lg  mx-1 rounded
                          ${theme === "Dark"
                           ? "text-white  bg-blue-800  hover:bg-blue-600   "
                           : "bg-yellow-400 hover:bg-yellow-700 text-black "
@@ -665,7 +731,7 @@ const Dashboard = () => {
                       -
                     </button>
                     <button
-                      className={`py-1 px-2 rounded 
+                      className={` py-0 px-3  rounded 
                        ${theme === "Dark"
                           ? "text-white  bg-red-800  hover:bg-red-600 "
                           : "bg-red-600 text-white  hover:bg-red-800  "
@@ -692,10 +758,11 @@ const Dashboard = () => {
                     ? "text-white  bg-blue-800  hover:bg-blue-600   "
                     : "bg-blue-600 text-white   hover:bg-blue-800 shadow-lg"
                   }`}
-                onClick={() => setreceiptDetailsModal(true)}
+                onClick={() => setReceiptModal(true)}
               >
                 Receipt
               </button>
+
               <button
                 className={` py-2 px-4 mt-4 rounded 
                   ${theme === "Dark"
@@ -704,7 +771,17 @@ const Dashboard = () => {
                   }`}
                 onClick={() => setSendModal(true)}
               >
-                Send
+                Sell
+              </button>
+              <button
+                className={` py-2 px-4 mt-4 rounded 
+                  ${theme === "Dark"
+                    ? "text-white  bg-yellow-800  hover:bg-yellow-600   "
+                    : "bg-yellow-500 text-white   hover:bg-yellow-800 shadow-lg"
+                  }`}
+                onClick={() => setTicketModal(true)}
+              >
+                Debt
               </button>
               <button
                 className={` py-2 px-4 mt-4 rounded 
@@ -731,7 +808,7 @@ const Dashboard = () => {
               : " bg-white "
             }`
           }>
-            <h2 className="text-lg font-bold mb-4 text-center">Give Ticket </h2>
+            <h2 className="text-lg font-bold mb-4 text-center">Debt details </h2>
 
             <div className="mt-4  font-bold text-lg">
               Total: Ksh {total.toFixed(2)}
@@ -740,7 +817,7 @@ const Dashboard = () => {
             <div className="relative my-2">
               <input
                 type="text"
-                placeholder="Name"
+                placeholder="Customer Name"
                 className="w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
                 style={{ color: "#000000" }}
                 value={ticketName}
@@ -749,24 +826,9 @@ const Dashboard = () => {
               <FaUser className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
             </div>
             <div className="mt-4">
-
-              <p className="font-semibold"> Select Cashier</p>
-
-              <select
-                className="border p-2 rounded mt-1 text-black"
-                value={selectEmployee}
-                onChange={(e) => setSelectEmployee(e.target.value)}
-              >
-                <option value="" disabled>
-                  -- Select the Cashier --
-                </option>
-                {employees &&
-                  employees.map((employee) => (
-                    <option key={employee.id} value={employee.Name}>
-                      {employee.Name}
-                    </option>
-                  ))}
-              </select>
+              <div className="mt-4  font-bold text-lg">
+                Served by {userAccountName}
+              </div>
 
             </div>
 
@@ -781,7 +843,7 @@ const Dashboard = () => {
                   }`}
                 onClick={handleticket}
               >
-                Give Ticket
+                Approve Debt
               </button>
               <button
                 className={` text-white px-4 py-2 rounded mt-4
@@ -798,8 +860,6 @@ const Dashboard = () => {
           </div>
         </div>
       )}
-
-
       {/* receipt details Modal */}
       {receiptDetailsModal && (
         <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
@@ -815,25 +875,11 @@ const Dashboard = () => {
               Total: Ksh {total.toFixed(2)}
             </div>
 
-            <div className="mt-4">
+           <div className="mt-4">
+              <div className="mt-4  font-bold text-lg">
+                Served by {userAccountName}
+              </div>
 
-              <p className="font-semibold"> Select Cashier</p>
-
-              <select
-                className="border p-2 rounded mt-1 text-black"
-                value={selectEmployee}
-                onChange={(e) => setSelectEmployee(e.target.value)}
-              >
-                <option value="" disabled>
-                  -- Select the Cashier --
-                </option>
-                {employees &&
-                  employees.map((employee) => (
-                    <option key={employee.id} value={employee.Name}>
-                      {employee.Name}
-                    </option>
-                  ))}
-              </select>
             </div>
 
             <div className="flex flex-row justify-evenly">
@@ -859,10 +905,6 @@ const Dashboard = () => {
           </div>
         </div>
       )}
-
-
-
-
       {receiptModal && (
         <div className="w-full flex items-center justify-center bg-black bg-opacity-10 overflow-y-auto">
 
@@ -899,7 +941,7 @@ const Dashboard = () => {
             <div className="flex justify-between mb-2 font-bold">
               <div>
                 {/**<p className="text-sm  ">Till No: {selectedTill}</p> */}
-                <p className="text-sm ">M/S: {selectEmployee}</p>
+                <p className="text-sm ">M/S: {userAccountName}</p>
                 <p className="text-sm ">PIN:</p>
               </div>
               <div>
@@ -933,9 +975,9 @@ const Dashboard = () => {
                     </div>
                     <div className="flex justify-between">
                       <div className="text-xs" >
-                        {item.Code}
+
                         <span className="ml-8 text-sm ">
-                          {parseFloat(item.stock).toFixed(2)}  ({item.Unit})
+                          Qty : {parseFloat(item.stock).toFixed(0)}
                         </span>
                       </div>
                       <div >
@@ -987,11 +1029,6 @@ const Dashboard = () => {
                 <span className="text-center w-40 mr-7">{totalQty}</span>
               </p>
               <div className="border-t border-dotted border-black/20"></div>
-              <p className="flex items-center font-bold">
-                <strong className="flex-1">TOTAL WEIGHT:</strong>
-                <span className="text-center w-40 mr-7">{format(totalWeight)}</span>
-              </p>
-              <div className="border-t border-dotted border-black/20"></div>
               <div className="border-t border-dotted border-black/20"></div>
 
               {/* VAT Breakdown */}
@@ -1020,7 +1057,7 @@ const Dashboard = () => {
               <p className="font-semibold">PRICES INCLUSIVE OF VAT WHERE APPLICABLE</p>
               <div className="border-t border-dotted border-black/20"></div>
               <div className="border-t border-dotted border-black/20"></div>
-              <p className="font-bold">YOU WERE SERVED BY : {selectEmployee}</p>
+              <p className="font-bold">YOU WERE SERVED BY : {userAccountName}</p>
               <div className="border-t border-dotted border-black/20"></div>
               <div className="border-t border-dotted border-black/20"></div>
               <div className="text-xm text-center font-bold">
@@ -1051,9 +1088,9 @@ const Dashboard = () => {
               </div>
 
 
-              <p className="font-semibold">CU SN: KRAMW011202260839102</p>
+            
               <div className="border-t border-black mb-2"></div>
-              <p className="font-semibold">CU INV: 011039102000356913</p>
+              <p className="font-semibold">CU INV: 00000000000000000</p>
             </div>
 
 
@@ -1080,10 +1117,9 @@ const Dashboard = () => {
           </div>
         </div>
       )}
-
-
-
       {/* send Modal */}
+
+
       {sendModal && (
         <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
           <div className={` p-6 rounded-xl shadow w-96 
@@ -1092,37 +1128,32 @@ const Dashboard = () => {
               : " bg-white "
             }`
           }>
-            <h2 className="text-lg font-bold mb-4 text-center">Confirm Order </h2>
+            <h2 className="text-lg font-bold mb-4 text-center">Confirm Sell </h2>
 
             <div className="mt-4 font-bold text-lg">
               Total: Ksh {total.toFixed(2)}
             </div>
-            <div className="mt-4">
-
-              <p className="font-semibold"> Select Cashier</p>
-
-              <select
-                className="border p-2 rounded mt-1 text-black"
-                value={selectEmployee}
-                onChange={(e) => setSelectEmployee(e.target.value)}
-              >
-                <option value="" disabled>
-                  -- Select the Cashier --
-                </option>
-                {employees &&
-                  employees.map((employee) => (
-                    <option key={employee.id} value={employee.Name}>
-                      {employee.Name}
-                    </option>
-                  ))}
-              </select>
+             <div className="mt-4">
+              <div className="mt-4  font-bold text-lg">
+                Served by {userAccountName}
+              </div>
 
             </div>
 
 
-
-
             <div className=" flex flex-row justify-evenly">
+
+              <button
+                className={` py-2 px-4 mt-4 rounded 
+                  ${theme === "Dark"
+                    ? "text-white  bg-green-800  hover:bg-green-600   "
+                    : "bg-green-600 text-white   hover:bg-green-800 shadow-lg"
+                  }`}
+                onClick={() => setSendMpesa(true)}
+              >
+                Mpesa
+              </button>
+
               <button
                 className={` text-white px-4 py-2 rounded  mt-4 
                                 
@@ -1132,7 +1163,7 @@ const Dashboard = () => {
                   }`}
                 onClick={handleSend}
               >
-                Send
+                Sell
               </button>
               <button
                 className={` text-white px-4 py-2 rounded mt-4
@@ -1151,6 +1182,61 @@ const Dashboard = () => {
       )}
 
 
+      {sendMpesa && (
+        <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-0">
+          <div className={` p-6 rounded-xl shadow w-96 
+                        ${theme === "Dark"
+              ? " bg-[#171941] "
+              : " bg-white "
+            }`
+          }>
+            <h2 className="text-lg font-bold mb-4 text-center">Confirm Sell </h2>
+
+            <div className="mt-4 font-bold text-lg">
+              Total: Ksh {total.toFixed(2)}
+            </div>
+            <div className="mt-4">
+              <label className="block text-sm font-medium text-gray-700 rounded-xl">
+                Enter Phone Number
+              </label>
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                required
+                className="mt-1 w-full px-3 py-2 border rounded-md"
+                placeholder=""
+              />
+            </div>
+
+
+            <div className=" flex flex-row justify-evenly">
+              <button
+                className={` text-white px-4 py-2 rounded  mt-4 
+                                
+                              ${theme === "Dark"
+                    ? "bg-green-800  hover:bg-green-600"
+                    : "bg-green-600  hover:bg-green-800 "
+                  }`}
+                onClick={handleSubmit}
+              >
+                Sell
+              </button>
+              <button
+                className={` text-white px-4 py-2 rounded mt-4
+                                  ${theme === "Dark"
+                    ? "bg-red-800  hover:bg-red-600"
+                    : "bg-red-600  hover:bg-red-800 "
+                  }`}
+                onClick={sendMpesaFun}
+              >
+                Cancel
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
       {/* Auto-Close Modals */}
       {sendModalSuccess && (
         <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">

@@ -8,7 +8,7 @@ import { useUserID } from "@/app/componets/zustand/profile";
 import { useUserEmployee } from "@/app/componets/zustand/employees";
 import { useUserTicket, useUserTicketData, useUserTicketTotal } from "@/app/componets/zustand/ticket";
 import { useUserTheme } from "@/app/componets/zustand/theme";
-import { FaTicketAlt, FaUsers } from "react-icons/fa";
+import { FaReceipt, FaTicketAlt, FaUsers } from "react-icons/fa";
 import { TiTick } from "react-icons/ti";
 import { QRCodeSVG } from 'qrcode.react';
 import { TbXboxX } from "react-icons/tb";
@@ -46,17 +46,8 @@ const Ticket = () => {
 
     const [selectedCashier, setSelectedCashier] = useState("");
 
-
-
-
-
-
-
-
     //// Filter tickets for the selected employee 
     const handleEmployeeClick = (employeeName) => {
-
-
         console.log("employeefun", employeeName)
 
         setCart([])
@@ -146,21 +137,16 @@ const Ticket = () => {
 
     /// send to db
     const handleSend = () => {
-
         if (Id) {
-
             if (selectEmployee) {
                 if (total == 0) {
-
                     console.log("total is zero")
                     sendModalFun()
                     sendFail()
                 }
-
                 else {
                     try {
                         const dbRef = ref(db, `web/pos/${Id}/cart/`);
-
                         const newbranchRef = push(dbRef, {
 
                             EmployeeID: selectEmployee,
@@ -192,7 +178,6 @@ const Ticket = () => {
     };
 
     const [deleteId, setDeleteId] = useState()
-
 
     const sendFunction = (id) => {
 
@@ -258,10 +243,7 @@ const Ticket = () => {
         setTimeout(() => setSendModalFailEmployee(false), 1500);
     };
 
-
-
     ///////////////////////////////////////////////////////////////////////////////////////////
-
 
     const totalItems = cart.length;
     const totalQty = cart.reduce((sum, item) => sum + parseInt(item.stock), 0);
@@ -290,9 +272,6 @@ const Ticket = () => {
     const format = (val) => val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 
-
-
-
     return (
 
         <div className={`min-h-screen flex flex-col 
@@ -300,7 +279,6 @@ const Ticket = () => {
                 ? "text-white "
                 : "bg-gray-200 text-black rounded-lg"
             }`}>
-
 
             {/* Main Layout */}
             {!receiptModal && (
@@ -379,7 +357,7 @@ const Ticket = () => {
                                             }`}
                                     >
                                         <p className="text-sm">
-                                        MRSC{ticket.CashSale} ~ {new Date(ticket.Date).toLocaleString("en-GB")}
+                                        {ticket.CashSale} ~ {new Date(ticket.Date).toLocaleString("en-GB")}
                                         </p>
 
 
@@ -403,7 +381,7 @@ const Ticket = () => {
                             {!filteredTickets &&
                                 <div>
                                     <div className=" justify-center flex mt-20">
-                                        <FaTicketAlt className={` text-4xl 
+                                       < FaReceipt className={` text-4xl 
                                        ${theme === "Dark"
                                                 ? " text-white"
                                                 : " text-black "
@@ -414,7 +392,7 @@ const Ticket = () => {
                                     <div className=" justify-center flex">
 
                                         <h1 className="text-xl mt-2">
-                                            Choose Employee / No Ticket
+                                            Select Employee / No receipt
                                         </h1>
                                     </div>
                                 </div>
@@ -636,9 +614,9 @@ const Ticket = () => {
                                         </div>
                                         <div className="flex justify-between">
                                             <div className="text-xs" >
-                                                {item.Code}
+                                            
                                                 <span className="ml-8 text-sm ">
-                                                    {parseFloat(item.stock).toFixed(2)}  ({item.Unit})
+                                                    Qty : {parseFloat(item.stock).toFixed(0)}  
                                                 </span>
                                             </div>
                                             <div >
@@ -691,7 +669,7 @@ const Ticket = () => {
                             </p>
                             <div className="border-t border-dotted border-black/20"></div>
                             <p className="flex items-center font-bold">
-                                <strong className="flex-1">TOTAL WEIGHT:</strong>
+                               
                                 <span className="text-center w-40 mr-7">{format(totalWeight)}</span>
                             </p>
                             <div className="border-t border-dotted border-black/20"></div>
@@ -754,9 +732,9 @@ const Ticket = () => {
                             </div>
 
 
-                            <p className="font-semibold">CU SN: KRAMW011202260839102</p>
+                          
                             <div className="border-t border-black mb-2"></div>
-                            <p className="font-semibold">CU INV: 011039102000356913</p>
+                          
                         </div>
 
 
@@ -797,7 +775,7 @@ const Ticket = () => {
                             : " bg-white "
                         }`
                     }>
-                        <h2 className="text-lg font-bold mb-4 text-center">Confirm Order </h2>
+                        <h2 className="text-lg font-bold mb-4 text-center">Confirm Sell </h2>
 
                         <div className="mt-4 font-bold text-lg">
                             Total: Ksh{total.toFixed(2)}
@@ -866,7 +844,7 @@ const Ticket = () => {
                             <TiTick className='text-green-600 text-4xl  ' />
                             <h2 className="text-lg font-bold mb-4">Success</h2>
                         </div>
-                        <p>The Ticket was cleared</p>
+                        <p>The Debt was cleared</p>
                     </div>
                 </div>
             )}
@@ -883,7 +861,7 @@ const Ticket = () => {
                             <TbXboxX className='text-red-600 text-3xl   ' />
                             <h2 className="text-lg font-bold mb-4 mx-1">Failed</h2>
                         </div>
-                        <p>The ticket was not cleared</p>
+                        <p>The Debt was not cleared</p>
                     </div>
                 </div>
             )}

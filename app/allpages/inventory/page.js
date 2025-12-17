@@ -1,7 +1,7 @@
 "use client"
 
 
-import { ref, update, push, remove } from 'firebase/database';
+import { ref, update, push, remove, set } from 'firebase/database';
 import { db } from "../../../config";
 import { MdEmail } from "react-icons/md"
 import { GiPadlock } from "react-icons/gi";
@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { FaUser, FaTerminal, FaClock } from "react-icons/fa";
 import { useUserItems, useUserItemsTotal } from '@/app/componets/zustand/items';
 import { useUserCategories, useUserCategoriesTotal } from '@/app/componets/zustand/categories';
-import { useUserID } from '@/app/componets/zustand/profile';
+import { useUserAccountName, useUserID } from '@/app/componets/zustand/profile';
 import { TbXboxX } from "react-icons/tb";
 import { TiTick } from "react-icons/ti";
 import itemsdata from "@/app/data/items";
@@ -19,8 +19,7 @@ import categoriesdata from "@/app/data/categories";
 import { useUserTheme } from '@/app/componets/zustand/theme';
 import { CiBarcode } from "react-icons/ci";
 import { CgCommunity } from "react-icons/cg";
-
-
+import { FaBan, FaHashtag } from "react-icons/fa";
 
 
 const Inventory = () => {
@@ -32,12 +31,32 @@ const Inventory = () => {
     const items = useUserItems((state) => state.userItems)
     const itemsTotal = useUserItemsTotal((state) => state.userItemsTotal)
     const theme = useUserTheme((state) => state.userTheme)
+    const userAccountName = useUserAccountName((state) => state.userAccountName)
 
 
 
+    /// for input N/A or number in stock 
+    const [stockType, setStockType] = useState("number");
 
     ///General variables
     const [searchQuery, setSearchQuery] = useState("");
+    // Add this line at the top of your component function
+    const [activeCategory, setActiveCategory] = useState('Store');
+
+    // Add this logic before the 'return' statement in your component function
+
+    // 1. Apply the search filter first (using your existing logic)
+    const searchableItems = items && items.filter((item) =>
+        item.Name.toLowerCase().includes(searchQuery.toLowerCase())
+    );
+
+    // 2. Apply the category filter
+    const filteredItems = searchableItems
+        ? searchableItems.filter((item) =>
+            activeCategory === 'All' ? true : item.Category === activeCategory
+        )
+        : null;
+
 
     /// Modals
     // Add 
@@ -104,7 +123,6 @@ const Inventory = () => {
     const catModalFunBtnDelete = () => setCatModalDelete(true);
 
 
-
     ///// Category operations
     const addCategory = () => {
 
@@ -149,7 +167,6 @@ const Inventory = () => {
         setCatDeleteId(id)
     }
 
-
     const deleteCategory = () => {
 
         if (Id) {
@@ -180,21 +197,16 @@ const Inventory = () => {
                     });
             }
         }
-
-
     };
-
 
     const [catEditID, setCatEditId] = useState()
 
     const catEditsetID = (id, jina) => {
 
         catModalFunBtnEdit()
-
         setCatEditId(id)
         setCatName(jina)
     }
-
 
     const editCategories = (id) => {
 
@@ -237,7 +249,7 @@ const Inventory = () => {
 
         if (Id) {
 
-            if (itemName && itemPrice && ItemCategory && itemStock) {
+            if (itemName && ItemCategory) {
                 try {
                     const dbRef = ref(db, `web/pos/${Id}/items/`);
 
@@ -268,11 +280,7 @@ const Inventory = () => {
                 addItemFailBlankFun()
             }
         }
-
-
     };
-
-
 
     const [itemdeleteID, setItemDeleteId] = useState()
 
@@ -282,119 +290,199 @@ const Inventory = () => {
         setItemDeleteId(id)
     }
 
+    const deleteItem = async () => {
+        if (!Id) return;
 
-    const deleteItem = () => {
+        try {
+            // Save log first
+            const logRef = ref(db, `web/pos/${Id}/edit`);
+            const newLogRef = push(logRef);
+            await set(newLogRef, {
+                type: "delete",
+                itemId: itemdeleteID,
+                deletedBy: userAccountName,
+                timestamp: new Date().toISOString(),
+            });
 
-        if (Id) {
-
-            if (itemsTotal == 1) {
-
-                remove(ref(db, `web/pos/${Id}/items`)).then(() => {
-
-                    useUserItems.setState({ userItems: null });
-                    useUserItemsTotal.setState({ userItemsTotal: null });
-
-                    itemModalFunDelete()
-                    deleteItemsuccessFun()
-
-                })
-                    .catch((error) => {
-
-                        itemModalFunDelete()
-                        deleteItemFailFun()
-
-                    });
-
+            // Now delete the item
+            if (itemsTotal === 1) {
+                await remove(ref(db, `web/pos/${Id}/items`));
+                useUserItems.setState({ userItems: null });
+                useUserItemsTotal.setState({ userItemsTotal: null });
             } else {
-                remove(ref(db, `web/pos/${Id}/items/${itemdeleteID}`)).then(() => {
-                    itemModalFunDelete()
-                    deleteItemsuccessFun()
-
-                })
-                    .catch((error) => {
-                        itemModalFunDelete()
-                        deleteItemFailFun()
-                    });
+                await remove(ref(db, `web/pos/${Id}/items/${itemdeleteID}`));
             }
+
+            itemModalFunDelete();
+            deleteItemsuccessFun();
+
+        } catch (error) {
+            console.log("did not delete item", error);
+            itemModalFunDelete();
+            deleteItemFailFun();
         }
-
-
     };
 
-
+    const [oldItem, setOldItem] = useState({});
 
     const [itemEditID, setItemEditId] = useState()
 
     const itemEditsetID = (id, jina, stock, price, category, unit, code) => {
 
-        itemModalFunBtnEdit()
+        itemModalFunBtnEdit();
 
-        setItemEditId(id)
-        setItemName(jina)
-        setItemPrice(price)
-        setItemStock(stock)
-        setItemCode(code)
-        setItemUnit(unit)
-        setItemCategory(category)
-    }
+        setItemEditId(id);
 
-    const editItem = () => {
+        // store old values CLEANLY
+        setOldItem({
+            Name: jina,
+            Price: price,
+            Stock: stock,
+            Category: category,
+            Unit: unit,
+            Code: code,
+        });
 
-        if (Id) {
+        // store new values for editing
+        setItemName(jina);
+        setItemPrice(price);
+        setItemStock(stock);
+        setItemCode(code);
+        setItemUnit(unit);
+        setItemCategory(category);
+    };
 
-            try {
-                const dbRef = ref(db, `web/pos/${Id}/items/${itemEditID}`);
-                const newbranchRef = update(dbRef, {
+    const [changeDetails, setChangeDetails] = useState([]);
 
-                    Name: itemName,
-                    Price: itemPrice,
-                    Stock: itemStock,
-                    Unit: itemUnit,
-                    Code: itemCode,
-                    Category: ItemCategory,
 
-                });
-                const newCreditKey = newbranchRef.key;
+    const getChangedDetails = () => {
+        let changes = [];
 
-                itemModalFunEdit()
-                editItemsuccessFun()
-            }
-            catch {
-                console.log("did not edit item")
-                itemModalFunEdit()
-                editItemFailFun()
-            }
-
-            // else {
-            //   itemModalFunEdit()
-            // addItemFailBlankFun()
-            // }
+        if (oldItem.Name !== itemName) {
+            changes.push(`Name changed from "${oldItem.Name}" → "${itemName}"`);
         }
 
+        if (oldItem.Category !== ItemCategory) {
+            changes.push(`Category changed from "${oldItem.Category}" → "${ItemCategory}"`);
+        }
 
+        if (oldItem.Price !== itemPrice) {
+            const diff = itemPrice - oldItem.Price;
+            const diffText = diff > 0 ? `increased by ${diff}` : `decreased by ${Math.abs(diff)}`;
+            changes.push(`Price changed: ${oldItem.Price} → ${itemPrice} (${diffText})`);
+        }
+
+        if (oldItem.Stock !== itemStock) {
+            const diff = itemStock - oldItem.Stock;
+            const diffText = diff > 0 ? `increased by ${diff}` : `decreased by ${Math.abs(diff)}`;
+            changes.push(`Stock changed: ${oldItem.Stock} → ${itemStock} (${diffText})`);
+        }
+
+        return changes;
     };
+
+
+    const editItem = async () => {
+        if (!Id) return;
+
+        try {
+            const dbRef = ref(db, `web/pos/${Id}/items/${itemEditID}`);
+            await update(dbRef, {
+                Name: itemName,
+                Price: itemPrice,
+                Stock: itemStock,
+                Unit: itemUnit,
+                Code: itemCode,
+                Category: ItemCategory,
+            });
+
+            // Get changes
+            const changes = getChangedDetails();
+            setChangeDetails(changes);
+
+            // Save log
+            const logRef = ref(db, `web/pos/${Id}/edit`);
+            const newLogRef = push(logRef); // generates unique key
+            await set(newLogRef, {
+                type: "edit",
+                itemId: itemEditID,
+                changes: changes,
+                editedBy: userAccountName,
+                timestamp: new Date().toISOString(),
+            });
+
+            itemModalFunEdit();
+            editItemsuccessFun();
+
+        } catch (error) {
+            console.log("did not edit item", error);
+            itemModalFunEdit();
+            editItemFailFun();
+        }
+    };
+
 
     // Print the items table
     const handlePrint = () => {
         window.print();
     };
 
-    // Download the items as a CSV file
+    // Download the currently visible items as CSV
     const handleDownload = () => {
-        const csvContent =
-            "data:text/csv;charset=utf-8," +
-            items
-                .map((item) => `${item.name},${item.category},${item.stock}`)
-                .join("\n");
+        // 1. Filter Items
+        const visibleItems = sortedItems.filter(item =>
+            item.Name.toLowerCase().includes(searchQuery.toLowerCase())
+        );
 
-        const encodedUri = encodeURI(csvContent);
+        if (visibleItems.length === 0) {
+            alert("No items to download");
+            return;
+        }
+
+        // 2. Prepare Data
+        // ***CHANGED: Using COMMA (,) as the universal delimiter for better compatibility***
+        const delimiter = ",";
+
+        // CSV headers
+        const headers = ["#", "Name", "Category", "Stock", "Price", "Unit", "Code"];
+
+        // Map rows with correct properties
+        const rows = visibleItems.map((item, index) => [
+            index + 1,
+            item.Name || "",
+            item.Category || "",
+            item.Stock || "",
+            item.Price || "",
+            item.Unit || "",
+            item.Code || ""
+        ]);
+
+        // Combine headers and rows, joining by the delimiter
+        const csvArray = [headers, ...rows];
+        const csvString = csvArray.map(e => e.join(delimiter)).join("\n");
+
+        // 3. Create a BLOB object for reliable download
+        // Include the Byte Order Mark (BOM) for correct UTF-8 display
+        const BOM = "\ufeff";
+        const blob = new Blob([BOM + csvString], { type: 'text/csv;charset=utf-8;' });
+
+        // Create an object URL from the Blob
+        const url = URL.createObjectURL(blob);
+
+        // 4. Trigger Download
         const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", "items.csv");
-        document.body.appendChild(link); // Required for FF
+        link.setAttribute("href", url);
+        link.setAttribute("download", "items_inventory.csv");
+
+        // Trigger the download
+        document.body.appendChild(link);
         link.click();
+
+        // Clean up: Release the object URL and remove the link
         document.body.removeChild(link);
+        URL.revokeObjectURL(url);
     };
+
 
 
     //// Auto Categories Modal
@@ -491,6 +579,45 @@ const Inventory = () => {
         setTimeout(() => setDeleteItemFail(false), 1500);
     };
 
+    const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
+
+    const handleSort = (key) => {
+        let direction = "asc";
+        if (sortConfig.key === key && sortConfig.direction === "asc") {
+            direction = "desc";
+        }
+        setSortConfig({ key, direction });
+    };
+
+  const safeFilteredItems = Array.isArray(filteredItems)
+    ? filteredItems
+    : [];
+
+const sortedItems = [...safeFilteredItems].sort((a, b) => {
+    if (!sortConfig.key) return 0;
+
+    const key = sortConfig.key;
+    let valueA = a[key];
+    let valueB = b[key];
+
+    const isNumeric =
+        !isNaN(parseFloat(valueA)) &&
+        !isNaN(parseFloat(valueB));
+
+    if (isNumeric) {
+        valueA = Number(valueA);
+        valueB = Number(valueB);
+    } else {
+        valueA = (valueA ?? "").toString().toLowerCase();
+        valueB = (valueB ?? "").toString().toLowerCase();
+    }
+
+    return sortConfig.direction === "asc"
+        ? valueA > valueB ? 1 : -1
+        : valueA < valueB ? 1 : -1;
+});
+
+
 
     return (
         <div className={`min-h-screen flex flex-col 
@@ -504,7 +631,7 @@ const Inventory = () => {
             <div className="flex flex-col lg:flex-row flex-grow rounded-xl">
 
                 {/* Categories Management */}
-                <aside className="w-full lg:w-1/3 p-6 shadow-xl sm:h-screen flex flex-col h-96  my-3 sm:my-0 rounded-xl  ">
+                <aside className="w-full lg:w-1/4 p-6 shadow-xl sm:h-auto flex flex-col h-96  my-3 sm:my-0 rounded-xl  ">
 
                     <div className="flex justify-between items-center mb-4">
                         <h3 className="text-lg font-bold"
@@ -522,17 +649,17 @@ const Inventory = () => {
                     </div>
 
                     {/* Scrollable Categories Section */}
-                    <div className=" grid sm:grid-cols-1 grid-cols-2 gap-2 px-10 pt-2 overflow-y-auto   ">
+                    <div className=" grid md:grid-cols-1 grid-cols-2 gap-2 px-5 pt-1 overflow-y-auto   ">
                         {categories && categories.map((category, index) => (
                             <div
                                 key={index}
-                                className={`w-100 shadow-lg text-center p-3 rounded-xl 
+                                className={`w-100 shadow-lg text-center p-3 rounded-xl my-1 
                                  ${theme === "Dark"
                                         ? "  border border-blue-800  "
                                         : "bg-white hover:bg-blue-200 "
                                     }`}
                             >
-                                <p className=" font-semibold text-md "
+                                <p className=" font-semibold text-lg"
 
                                 >{category.Name}</p>
                                 <button
@@ -581,10 +708,34 @@ const Inventory = () => {
                 </aside>
 
                 {/* Items Management */}
-                <section className="w-full lg:w-2/3 h-screen flex flex-col rounded-xl ">
+                <section className="w-full lg:w-3/4 sm:h-auto h-screen flex flex-col rounded-xl ">
 
-                    <div className="flex justify-between items-center mb-1">
+                    <div className="flex items-center justify-between w-full mb-1">
+
+                        {/* 1. Title (Far Left) */}
                         <h3 className="text-lg font-bold m-5">Items Management</h3>
+
+                        {/* 2. Buttons Container (Centered in the remaining space) */}
+                        <div className="flex justify-center flex-grow">
+                            {/* 🌟 Dynamically Generated Category Buttons 🌟 */}
+                            {categories && categories.map((category) => (
+                                <button
+                                    key={category.id}
+                                    className={`font-bold py-1 px-3 rounded-xl text-lg 
+                        ${activeCategory === category.Name
+                                            ? 'bg-blue-600 text-white shadow-md' // Active state style
+                                            : `${theme === "Dark" ? "bg-gray-700 text-white" : "bg-gray-200 text-gray-800 hover:bg-gray-300"}`
+                                        }`}
+                                    onClick={() => setActiveCategory(category.Name)}
+                                >
+                                    {category.Name}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* 3. Spacer (to push the center container further left if necessary, 
+        but usually required to maintain perfect balance when using flex-grow on the middle element) */}
+                        <div className="w-40"></div>
 
                     </div>
 
@@ -639,7 +790,7 @@ const Inventory = () => {
                                     }`}
                                 onClick={handleDownload}
                             >
-                                Download
+                                Download CSV
                             </button>
                         </div>
                     </div>
@@ -654,111 +805,107 @@ const Inventory = () => {
                                 }`}
                             >
                                 <tr>
-                                    <th className={`border px-4 py-1 text-md 
-                                     ${theme === "Dark"
-                                            ? "border-blue-800 "
-                                            : "border-gray-300 "
-                                        }`}
-                                    >#</th>
-                                    <th className={`border px-4 py-1 text-md 
-                                     ${theme === "Dark"
-                                            ? "border-blue-800 "
-                                            : "border-gray-300 "
-                                        }`}
-                                    >Name</th>
-                                    <th className={`border px-4 py-1 text-md 
-                                     ${theme === "Dark"
-                                            ? "border-blue-800 "
-                                            : "border-gray-300 "
-                                        }`}
-                                    >Category</th>
-                                    <th className={`border  px-4 py-1 text-md 
-                                     ${theme === "Dark"
-                                            ? "border-blue-800 "
-                                            : "border-gray-300 "
-                                        }`}>Stock</th>
-                                    <th className={`border px-4 py-1 text-md 
-                                     ${theme === "Dark"
-                                            ? "border-blue-800 "
-                                            : "border-gray-300 "
-                                        }`} >Price</th>
-                                    <th className={`border  px-4 py-1 text-md 
-                                    ${theme === "Dark"
-                                            ? "border-blue-800 "
-                                            : "border-gray-300 "
-                                        }`}>Actions</th>
+                                    {[
+                                        { label: "#", key: null, sortable: false },
+                                        { label: "Name", key: "Name", sortable: true },
+                                        { label: "Category", key: "Category", sortable: true },
+                                        { label: "Stock", key: "Stock", sortable: true },
+                                        { label: "Price", key: "Price", sortable: true },
+                                        { label: "Actions", key: null, sortable: false },
+                                    ].map((col, idx) => (
+                                        <th
+                                            key={idx}
+                                            onClick={col.sortable ? () => handleSort(col.key) : undefined}
+                                            className={`
+        border px-4 py-1 text-md 
+        ${col.sortable ? "cursor-pointer select-none" : ""}
+        ${theme === "Dark" ? "border-blue-800" : "border-gray-300"}
+      `}
+                                        >
+                                            {col.label}
+                                            {col.sortable && sortConfig.key === col.key && (
+                                                <span className="ml-1">{sortConfig.direction === "asc" ? "↑" : "↓"}</span>
+                                            )}
+                                        </th>
+                                    ))}
                                 </tr>
+
                             </thead>
                             <tbody>
-                                {items && items.filter((item) => item.Name.toLowerCase().includes(searchQuery.toLowerCase())) // Filter items by search query
-                                    .map((item, index) => (
-                                        <tr key={item.id} className={` text-sm 
+                                {sortedItems &&
+                                    sortedItems
+                                        .filter((item) =>
+                                            item.Name.toLowerCase().includes(searchQuery.toLowerCase())
+                                        )
+                                        .map((item, index) => (
+
+                                            <tr key={item.id} className={` text-sm 
                     
                                             ${theme === "Dark"
-                                                ? " hover:bg-blue-100 hover:text-black   "
-                                                : " bg-white border border-gray-300 hover:bg-blue-100   "
-                                            }`}
-                                        >
-                                            <td className={` px-4 text-center py-2
-                                              ${theme === "Dark"
-                                                    ? "border-blue-800 "
-                                                    : "border-gray-300 border"
-                                                }`}>{index + 1}</td>
-                                            <td className={` px-4 text-center py-2  
-                                              ${theme === "Dark"
-                                                    ? "border-blue-800 "
-                                                    : "border-gray-300 border "
-                                                }`}>{item.Name}</td>
-                                            <td className={`px-4 text-center py-2
-                                              ${theme === "Dark"
-                                                    ? "border-blue-800 "
-                                                    : "border-gray-300  border"
-                                                }`}>{item.Category}</td>
-                                            <td className={`  px-4 text-center py-2
-                                              ${theme === "Dark"
-                                                    ? "border-blue-800 "
-                                                    : "border-gray-300 border "
-                                                }`}
-                                            >{item.Stock}</td>
-                                            <td className={` px-4 text-center py-2
-                                              ${theme === "Dark"
-                                                    ? "border-blue-800 "
-                                                    : "border-gray-300 border "
-                                                }`}
-                                            >{item.Price}</td>
-                                            <td className={`px-4 py-2 text-center
-                                              ${theme === "Dark"
-                                                    ? " border-blue-800 "
-                                                    : "border-gray-300  border"
+                                                    ? " hover:bg-blue-100 hover:text-black   "
+                                                    : " bg-white border border-gray-300 hover:bg-blue-100   "
                                                 }`}
                                             >
-                                                <button
-                                                    className={`py-1 px-3 mx-2 rounded
+                                                <td className={` px-4 text-center py-2
+                                              ${theme === "Dark"
+                                                        ? "border-blue-800 "
+                                                        : "border-gray-300 border"
+                                                    }`}>{index + 1}</td>
+                                                <td className={` px-4 text-center py-2  
+                                              ${theme === "Dark"
+                                                        ? "border-blue-800 "
+                                                        : "border-gray-300 border "
+                                                    }`}>{item.Name}</td>
+                                                <td className={`px-4 text-center py-2
+                                              ${theme === "Dark"
+                                                        ? "border-blue-800 "
+                                                        : "border-gray-300  border"
+                                                    }`}>{item.Category}</td>
+                                                <td className={`  px-4 text-center py-2
+                                              ${theme === "Dark"
+                                                        ? "border-blue-800 "
+                                                        : "border-gray-300 border "
+                                                    }`}
+                                                >{item.Stock}</td>
+                                                <td className={` px-4 text-center py-2
+                                              ${theme === "Dark"
+                                                        ? "border-blue-800 "
+                                                        : "border-gray-300 border "
+                                                    }`}
+                                                >{item.Price}</td>
+                                                <td className={`px-4 py-2 text-center
+                                              ${theme === "Dark"
+                                                        ? " border-blue-800 "
+                                                        : "border-gray-300  border"
+                                                    }`}
+                                                >
+                                                    <button
+                                                        className={`py-1 px-3 mx-2 rounded
                                                           ${theme === "Dark"
-                                                            ? "text-white  bg-blue-800  hover:bg-blue-600   "
-                                                            : "bg-blue-600 text-white   hover:bg-blue-800"
-                                                        }`}
-                                                    onClick={() => itemEditsetID(item.id, item.Name, item.Stock, item.Price, item.Category, item.Unit, item.Code)}
-                                                >
-                                                    Edit
-                                                </button>
-                                                <button
-                                                    className={` py-1 px-3 rounded sm:my-0 my-3
+                                                                ? "text-white  bg-blue-800  hover:bg-blue-600   "
+                                                                : "bg-blue-600 text-white   hover:bg-blue-800"
+                                                            }`}
+                                                        onClick={() => itemEditsetID(item.id, item.Name, item.Stock, item.Price, item.Category, item.Unit, item.Code)}
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        className={` py-1 px-3 rounded sm:my-0 my-3
                                                             ${theme === "Dark"
-                                                            ? "text-white  bg-red-800  hover:bg-red-600 "
-                                                            : "bg-red-600 text-white  hover:bg-red-800  "
-                                                        }`}
+                                                                ? "text-white  bg-red-800  hover:bg-red-600 "
+                                                                : "bg-red-600 text-white  hover:bg-red-800  "
+                                                            }`}
 
-                                                    onClick={() => itemDeletesetID(item.id)}
-                                                >
-                                                    Delete
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))}
+                                                        onClick={() => itemDeletesetID(item.id)}
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
                             </tbody>
                         </table>
-                        {!items &&
+                        {!filteredItems &&
                             <div>
                                 <div className=" justify-center flex mt-20">
                                     <FaBoxOpen className={`  text-4xl 
@@ -778,147 +925,180 @@ const Inventory = () => {
                     </div>
 
 
-
-
                 </section>
             </div>
 
             {/* Items add modal */}
 
             {itemModal && (
-                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
-                    <div className={` p-6 rounded-xl shadow w-96 
-                        ${theme === "Dark"
-                            ? " bg-[#171941] "
-                            : " bg-white "
-                        }`
-                    }>
-                        <h2 className="text-lg font-bold mb-4 text-center">Add Item</h2>
+                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80 z-50">
+                    <div
+                        className={`p-6 rounded-xl shadow-lg w-96
+                ${theme === "Dark" ? "bg-[#171941]" : "bg-white"}
+            `}
+                    >
+                        <h2 className="text-lg font-bold mb-5 text-center">
+                            Add Item
+                        </h2>
 
-                        <div className="space-y-3">
-                            <div className="relative">
-                                <input
-                                    type="text"
-                                    placeholder="Name"
-                                    className="w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={itemName}
-                                    onChange={(e) => setItemName(e.target.value)}
-                                />
-                                <FaTags className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
+                        <div className="space-y-2">
+
+                            {/* ITEM NAME */}
+                            <div className="">
+                                <label className="text-sm font-medium text-gray-600">
+                                    Item Name
+                                </label>
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        placeholder="Enter item name"
+                                        className="w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-[#303133] pl-12 shadow-md"
+                                        style={{ color: "#000000" }}
+                                        value={itemName}
+                                        onChange={(e) => setItemName(e.target.value)}
+                                    />
+                                    <FaTags className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-lg" />
+                                </div>
                             </div>
 
-                            <div className="relative">
-                                <input
-                                    type="text"
-                                    placeholder="Code eg D009"
-                                    className="w-1/2 p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={itemCode}
-                                    onChange={(e) => setItemCode(e.target.value)}
-                                />
-                                <CiBarcode className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
-                            </div>
-
-                            <div className="relative">
+                            {/* CATEGORY */}
+                            <div className="">
+                                <label className="text-sm font-medium text-gray-600">
+                                    Category
+                                </label>
 
                                 <select
-                                    className="border p-3 rounded my -3 shadow text-black"
-                                    value={itemUnit}
-                                    onChange={(e) => setItemUnit(e.target.value)}
-                                >
-                                    <option value="" disabled>
-                                        -- Select Unit --
-                                    </option>
-
-                                    <>
-                                        <option value="DZN">DZN</option>
-                                        <option value="CTN">CTN</option>
-                                        <option value="PCS">PCS</option>
-                                    </>
-                                </select>
-
-                            </div>
-
-
-                            <div className="relative">
-
-                                <select
-                                    className="border p-3 rounded my -3 shadow text-black"
+                                    className="w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-[#303133] shadow-md text-black"
                                     value={ItemCategory}
                                     onChange={(e) => setItemCategory(e.target.value)}
                                 >
                                     <option value="" disabled>
-                                        -- Select Categories --
+                                        -- Select Category --
                                     </option>
-                                    <option value="None">None</option>
-                                    {categories && (
-                                        <>
-
-                                            {categories.map((category) => (
-                                                <option key={category.id} value={category.Name}>
-                                                    {category.Name}
-                                                </option>
-                                            ))}
-                                        </>
-                                    )}
-
+                                    {categories?.map((category) => (
+                                        <option key={category.id} value={category.Name}>
+                                            {category.Name}
+                                        </option>
+                                    ))}
                                 </select>
-
                             </div>
 
+                            {/* PRICE */}
+                            <div className="">
+                                <label className="text-sm font-medium text-gray-600">
+                                    Price
+                                </label>
 
-                            <div className="relative">
-                                <input
-                                    type="number"
-                                    placeholder="Price "
-                                    className=" p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={itemPrice}
-                                    onChange={(e) => setItemPrice(e.target.value)}
-                                />
-                                <FaDollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
-
+                                <div className="relative">
+                                    <input
+                                        type="number"
+                                        placeholder="Enter price"
+                                        className="w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-[#303133] pl-12 shadow-md"
+                                        style={{ color: "#000000" }}
+                                        value={itemPrice}
+                                        onChange={(e) => setItemPrice(e.target.value)}
+                                    />
+                                    <FaDollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-lg" />
+                                </div>
                             </div>
-                            <div className="relative">
-                                <input
-                                    type="number"
-                                    placeholder="Stock"
-                                    className=" p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={itemStock}
-                                    onChange={(e) => setItemStock(e.target.value)}
-                                />
-                                <FaBoxOpen className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
+
+                            {/* STOCK */}
+                            <div className="">
+                                <label className="text-sm font-semibold text-gray-700">
+                                    Stock Information
+                                </label>
+
+                                <div className="grid grid-cols-4 gap-3">
+
+                                    {/* STOCK TYPE */}
+                                    <div className="col-span-1 space-y-1">
+                                        <label className="text-xs font-medium text-gray-500">
+                                            Type
+                                        </label>
+
+                                        <div className="relative">
+                                            {/* Dynamic Icon */}
+                                            <div className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-sm">
+                                                {stockType === "na" ? <FaBan /> : <FaHashtag />}
+                                            </div>
+
+                                            <select
+                                                className="w-full p-3 border border-gray-300 rounded
+                       focus:outline-none focus:ring-2 focus:ring-[#303133]
+                       pl-9 shadow-md"
+                                                value={stockType}
+                                                onChange={(e) => {
+                                                    const value = e.target.value;
+                                                    setStockType(value);
+                                                    setItemStock(value === "na" ? "N/A" : "");
+                                                }}
+                                            >
+                                                <option value="number">Number</option>
+                                                <option value="na">N/A</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+
+                                    {/* STOCK VALUE */}
+                                    <div className="col-span-3">
+                                        <label className="text-xs font-medium text-gray-500">
+                                            Stock
+                                        </label>
+
+                                        <div className="relative">
+                                            <input
+                                                type="number"
+                                                disabled={stockType === "na"}
+                                                placeholder={stockType === "na" ? "N/A" : "Enter stock"}
+                                                className={`w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-[#303133] pl-10 shadow-md
+                                        ${stockType === "na"
+                                                        ? "bg-gray-100 cursor-not-allowed"
+                                                        : ""
+                                                    }
+                                    `}
+                                                style={{ color: "#000000" }}
+                                                value={stockType === "na" ? "" : itemStock}
+                                                onChange={(e) => setItemStock(e.target.value)}
+                                            />
+
+                                            <FaBoxOpen className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-base" />
+                                        </div>
+                                    </div>
+
+                                </div>
+
+
                             </div>
 
                         </div>
 
-
-                        <div className=" flex flex-row justify-evenly mt-1">
+                        {/* ACTION BUTTONS */}
+                        <div className="flex justify-evenly mt-6">
                             <button
-                                className={` text-white px-4 py-2 rounded  mt-4 
-                                
-                              ${theme === "Dark"
-                                        ? "bg-green-800  hover:bg-green-600"
-                                        : "bg-green-600  hover:bg-green-800 "
-                                    }`}
+                                className={`px-5 py-2 rounded text-white font-medium
+                        ${theme === "Dark"
+                                        ? "bg-green-800 hover:bg-green-600"
+                                        : "bg-green-600 hover:bg-green-800"
+                                    }
+                    `}
                                 onClick={addItem}
                             >
                                 Add
                             </button>
+
                             <button
-                                className={` text-white px-4 py-2 rounded mt-4
-                                  ${theme === "Dark"
-                                        ? "bg-red-800  hover:bg-red-600"
-                                        : "bg-red-600  hover:bg-red-800 "
-                                    }`}
+                                className={`px-5 py-2 rounded text-white font-medium
+                        ${theme === "Dark"
+                                        ? "bg-red-800 hover:bg-red-600"
+                                        : "bg-red-600 hover:bg-red-800"
+                                    }
+                    `}
                                 onClick={itemModalFun}
                             >
                                 Cancel
                             </button>
                         </div>
-
                     </div>
                 </div>
             )}
@@ -926,137 +1106,179 @@ const Inventory = () => {
 
             {/* Items edit  */}
             {itemModalEdit && (
-                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
-                    <div className={` p-6 rounded-xl shadow w-96 
-                        ${theme === "Dark"
-                            ? " bg-[#171941] "
-                            : " bg-white "
-                        }`
-                    }>
-                        <h2 className="text-lg font-bold mb-4 text-center">Edit Item</h2>
+                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80 z-50">
+                    <div
+                        className={`p-6 rounded-xl shadow-lg w-96
+                ${theme === "Dark" ? "bg-[#171941]" : "bg-white"}
+            `}
+                    >
+                        <h2 className="text-lg font-bold mb-5 text-center">
+                            Edit Item
+                        </h2>
 
+                        <div className="space-y-2">
 
-                        <div className="space-y-3">
-                            <div className="relative">
-                                <input
-                                    type="text"
-                                    placeholder="Name"
-                                    className="w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={itemName}
-                                    onChange={(e) => setItemName(e.target.value)}
-                                />
-                                <FaUser className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
+                            {/* ITEM NAME */}
+                            <div>
+                                <label className="text-sm font-medium text-gray-600">
+                                    Item Name
+                                </label>
+
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        placeholder="Enter item name"
+                                        className="w-full p-3 border border-gray-300 rounded
+                            focus:outline-none focus:ring-2 focus:ring-[#303133]
+                            pl-12 shadow-md"
+                                        style={{ color: "#000000" }}
+                                        value={itemName}
+                                        onChange={(e) => setItemName(e.target.value)}
+                                    />
+                                    <FaTags className="absolute left-3 top-1/2 -translate-y-1/2 text-black text-lg" />
+                                </div>
                             </div>
 
-                            <div className="relative">
-                                <input
-                                    type="text"
-                                    placeholder="Code"
-                                    className="w-1/2 p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={itemCode}
-                                    onChange={(e) => setItemCode(e.target.value)}
-                                />
-                                <CiBarcode className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
-                            </div>
-
-                            <div className="relative">
+                            {/* CATEGORY */}
+                            <div>
+                                <label className="text-sm font-medium text-gray-600">
+                                    Category
+                                </label>
 
                                 <select
-                                    className="border p-3 rounded my -3 shadow text-black"
-                                    value={itemUnit}
-                                    onChange={(e) => setItemUnit(e.target.value)}
-                                >
-                                    <option value="" disabled>
-                                        -- Select Unit --
-                                    </option>
-                                    <>
-
-                                        <option value="DZN">DZN</option>
-                                        <option value="CTN">CTN</option>
-                                        <option value="PCS">PCS</option>
-                                    </>
-                                </select>
-                            </div>
-
-                            <div className="relative">
-                                <select
-                                    className="border p-3 rounded my -3 shadow text-black"
+                                    className="w-full p-3 border border-gray-300 rounded
+                        focus:outline-none focus:ring-2 focus:ring-[#303133]
+                        shadow-md text-black"
                                     value={ItemCategory}
                                     onChange={(e) => setItemCategory(e.target.value)}
                                 >
                                     <option value="" disabled>
-                                        -- Select Categories --
+                                        -- Select Category --
                                     </option>
-                                    <option value="None">None</option>
-                                    {categories && (
-                                        <>
-                                            {categories.map((category) => (
-                                                <option key={category.id} value={category.Name}>
-                                                    {category.Name}
-                                                </option>
-                                            ))}
-                                        </>
-                                    )}
+                                    {categories?.map((category) => (
+                                        <option key={category.id} value={category.Name}>
+                                            {category.Name}
+                                        </option>
+                                    ))}
                                 </select>
                             </div>
 
+                            {/* PRICE */}
+                            <div>
+                                <label className="text-sm font-medium text-gray-600">
+                                    Price
+                                </label>
 
-                            <div className="relative">
-                                <input
-                                    type="number"
-                                    placeholder="Price "
-                                    className=" p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={itemPrice}
-                                    onChange={(e) => setItemPrice(e.target.value)}
-                                />
-                                <FaDollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
-
+                                <div className="relative">
+                                    <input
+                                        type="number"
+                                        placeholder="Enter price"
+                                        className="w-full p-3 border border-gray-300 rounded
+                            focus:outline-none focus:ring-2 focus:ring-[#303133]
+                            pl-12 shadow-md"
+                                        style={{ color: "#000000" }}
+                                        value={itemPrice}
+                                        onChange={(e) => setItemPrice(e.target.value)}
+                                    />
+                                    <FaDollarSign className="absolute left-3 top-1/2 -translate-y-1/2 text-black text-lg" />
+                                </div>
                             </div>
-                            <div className="relative">
-                                <input
-                                    type="number"
-                                    placeholder="Stock"
-                                    className=" p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={itemStock}
-                                    onChange={(e) => setItemStock(e.target.value)}
-                                />
-                                <FaBoxOpen className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
+
+                            {/* STOCK */}
+                            <div>
+                                <label className="text-sm font-semibold text-gray-700">
+                                    Stock Information
+                                </label>
+
+                                <div className="grid grid-cols-4 gap-3">
+
+                                    {/* STOCK TYPE */}
+                                    <div className="col-span-1 space-y-1">
+                                        <label className="text-xs font-medium text-gray-500">
+                                            Type
+                                        </label>
+
+                                        <div className="relative">
+                                            <div className="absolute left-3 top-1/2 -translate-y-1/2 text-black text-sm">
+                                                {stockType === "na" ? <FaBan /> : <FaHashtag />}
+                                            </div>
+
+                                            <select
+                                                className="w-full p-3 border border-gray-300 rounded
+                                    focus:outline-none focus:ring-2 focus:ring-[#303133]
+                                    pl-9 shadow-md"
+                                                value={stockType}
+                                                onChange={(e) => {
+                                                    const value = e.target.value;
+                                                    setStockType(value);
+                                                    setItemStock(value === "na" ? "N/A" : "");
+                                                }}
+                                            >
+                                                <option value="number">Number</option>
+                                                <option value="na">N/A</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    {/* STOCK VALUE */}
+                                    <div className="col-span-3">
+                                        <label className="text-xs font-medium text-gray-500">
+                                            Stock
+                                        </label>
+
+                                        <div className="relative">
+                                            <input
+                                                type="number"
+                                                disabled={stockType === "na"}
+                                                placeholder={stockType === "na" ? "N/A" : "Enter stock"}
+                                                className={`w-full p-3 border border-gray-300 rounded
+                                    focus:outline-none focus:ring-2 focus:ring-[#303133]
+                                    pl-10 shadow-md
+                                    ${stockType === "na"
+                                                        ? "bg-gray-100 cursor-not-allowed"
+                                                        : ""
+                                                    }`}
+                                                style={{ color: "#000000" }}
+                                                value={stockType === "na" ? "" : itemStock}
+                                                onChange={(e) => setItemStock(e.target.value)}
+                                            />
+
+                                            <FaBoxOpen className="absolute left-3 top-1/2 -translate-y-1/2 text-black text-base" />
+                                        </div>
+                                    </div>
+
+                                </div>
                             </div>
 
                         </div>
 
-                        <div className=" flex flex-row justify-evenly">
+                        {/* ACTION BUTTONS */}
+                        <div className="flex justify-evenly mt-6">
                             <button
-                                className={` text-white px-4 py-2 rounded  mt-4 
-                                
-                              ${theme === "Dark"
-                                        ? "bg-green-800  hover:bg-green-600"
-                                        : "bg-green-600  hover:bg-green-800 "
+                                className={`px-5 py-2 rounded text-white font-medium
+                        ${theme === "Dark"
+                                        ? "bg-green-800 hover:bg-green-600"
+                                        : "bg-green-600 hover:bg-green-800"
                                     }`}
                                 onClick={editItem}
                             >
-                                Edit
+                                Save
                             </button>
+
                             <button
-                                className={` text-white px-4 py-2 rounded mt-4
-                                  ${theme === "Dark"
-                                        ? "bg-red-800  hover:bg-red-600"
-                                        : "bg-red-600  hover:bg-red-800 "
+                                className={`px-5 py-2 rounded text-white font-medium
+                        ${theme === "Dark"
+                                        ? "bg-red-800 hover:bg-red-600"
+                                        : "bg-red-600 hover:bg-red-800"
                                     }`}
                                 onClick={itemModalFunEdit}
                             >
                                 Cancel
                             </button>
                         </div>
-
                     </div>
                 </div>
             )}
-
 
             {/* Items delete*/}
             {itemModalDelete && (
@@ -1101,116 +1323,135 @@ const Inventory = () => {
                 </div>
             )}
 
-
             {/*Categories modal */}
             {catModal && (
-                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
-                    <div className={` p-6 rounded-xl shadow w-96 
-                        ${theme === "Dark"
-                            ? " bg-[#171941] "
-                            : " bg-white "
-                        }`
-                    }>
-                        <h2 className="text-lg font-bold mb-4 text-center">Add Category </h2>
+                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80 z-50">
+                    <div
+                        className={`p-6 rounded-xl shadow-lg w-96
+                ${theme === "Dark" ? "bg-[#171941]" : "bg-white"}
+            `}
+                    >
+                        <h2 className="text-lg font-bold mb-5 text-center">
+                            Add Category
+                        </h2>
 
-                        <div className="space-y-3">
-                            <div className="relative">
-                                <input
-                                    type="text"
-                                    placeholder="Name"
-                                    className="w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={catName}
-                                    onChange={(e) => setCatName(e.target.value)}
-                                />
-                                <FaTags className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
+                        <div className="space-y-2">
+
+                            {/* CATEGORY NAME */}
+                            <div>
+                                <label className="text-sm font-medium text-gray-600">
+                                    Category Name
+                                </label>
+
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        placeholder="Enter category name"
+                                        className="w-full p-3 border border-gray-300 rounded
+                            focus:outline-none focus:ring-2 focus:ring-[#303133]
+                            pl-12 shadow-md"
+                                        style={{ color: "#000000" }}
+                                        value={catName}
+                                        onChange={(e) => setCatName(e.target.value)}
+                                    />
+                                    <FaTags className="absolute left-3 top-1/2 -translate-y-1/2 text-black text-lg" />
+                                </div>
                             </div>
+
                         </div>
 
-                        <div className=" flex flex-row justify-evenly">
+                        {/* ACTION BUTTONS */}
+                        <div className="flex justify-evenly mt-6">
                             <button
-                                className={` text-white px-4 py-2 rounded  mt-4 
-                                
-                              ${theme === "Dark"
-                                        ? "bg-green-800  hover:bg-green-600"
-                                        : "bg-green-600  hover:bg-green-800 "
+                                className={`px-5 py-2 rounded text-white font-medium
+                        ${theme === "Dark"
+                                        ? "bg-green-800 hover:bg-green-600"
+                                        : "bg-green-600 hover:bg-green-800"
                                     }`}
                                 onClick={addCategory}
                             >
                                 Add
                             </button>
+
                             <button
-                                className={` text-white px-4 py-2 rounded mt-4
-                                  ${theme === "Dark"
-                                        ? "bg-red-800  hover:bg-red-600"
-                                        : "bg-red-600  hover:bg-red-800 "
+                                className={`px-5 py-2 rounded text-white font-medium
+                        ${theme === "Dark"
+                                        ? "bg-red-800 hover:bg-red-600"
+                                        : "bg-red-600 hover:bg-red-800"
                                     }`}
                                 onClick={catModalFun}
                             >
                                 Close
                             </button>
                         </div>
-
                     </div>
                 </div>
             )}
-
             {/*Categories edit */}
-
             {catModalEdit && (
-                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
-                    <div className={` p-6 rounded-xl shadow w-96 
-                        ${theme === "Dark"
-                            ? " bg-[#171941] "
-                            : " bg-white "
-                        }`
-                    }>
-                        <h2 className="text-lg font-bold mb-4 text-center">Edit Category </h2>
+                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80 z-50">
+                    <div
+                        className={`p-6 rounded-xl shadow-lg w-96
+                ${theme === "Dark" ? "bg-[#171941]" : "bg-white"}
+            `}
+                    >
+                        <h2 className="text-lg font-bold mb-5 text-center">
+                            Edit Category
+                        </h2>
 
-                        <div className="space-y-3">
-                            <div className="relative">
-                                <input
-                                    type="text"
-                                    placeholder="Name"
-                                    className="w-full p-3 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-2 focus:ring-[#303133]  pl-12 shadow-md"
-                                    style={{ color: "#000000" }}
-                                    value={catName}
-                                    onChange={(e) => setCatName(e.target.value)}
-                                />
-                                <FaTags className="absolute left-3 top-1/2 transform -translate-y-1/2 text-black text-xl" />
+                        <div className="space-y-2">
+
+                            {/* CATEGORY NAME */}
+                            <div>
+                                <label className="text-sm font-medium text-gray-600">
+                                    Category Name
+                                </label>
+
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        placeholder="Enter category name"
+                                        className="w-full p-3 border border-gray-300 rounded
+                            focus:outline-none focus:ring-2 focus:ring-[#303133]
+                            pl-12 shadow-md"
+                                        style={{ color: "#000000" }}
+                                        value={catName}
+                                        onChange={(e) => setCatName(e.target.value)}
+                                    />
+                                    <FaTags className="absolute left-3 top-1/2 -translate-y-1/2 text-black text-lg" />
+                                </div>
                             </div>
+
                         </div>
 
-                        <div className=" flex flex-row justify-evenly">
+                        {/* ACTION BUTTONS */}
+                        <div className="flex justify-evenly mt-6">
                             <button
-                                className={` text-white px-4 py-2 rounded  mt-4 
-                                
-                              ${theme === "Dark"
-                                        ? "bg-green-800  hover:bg-green-600"
-                                        : "bg-green-600  hover:bg-green-800 "
+                                className={`px-5 py-2 rounded text-white font-medium
+                        ${theme === "Dark"
+                                        ? "bg-green-800 hover:bg-green-600"
+                                        : "bg-green-600 hover:bg-green-800"
                                     }`}
                                 onClick={editCategories}
                             >
-                                Edit
+                                Save
                             </button>
+
                             <button
-                                className={` text-white px-4 py-2 rounded mt-4
-                                  ${theme === "Dark"
-                                        ? "bg-red-800  hover:bg-red-600"
-                                        : "bg-red-600  hover:bg-red-800 "
+                                className={`px-5 py-2 rounded text-white font-medium
+                        ${theme === "Dark"
+                                        ? "bg-red-800 hover:bg-red-600"
+                                        : "bg-red-600 hover:bg-red-800"
                                     }`}
                                 onClick={catModalFunEdit}
                             >
                                 Cancel
                             </button>
                         </div>
-
                     </div>
                 </div>
             )}
-
             {/*Categories delete */}
-
             {catModalDelete && (
                 <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
                     <div className={` p-6 rounded-xl shadow w-96 
@@ -1437,20 +1678,47 @@ const Inventory = () => {
 
             {editItemModalsuccess && (
                 <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">
-                    <div className={` p-6 rounded-xl 
-                    
-                     ${theme === "Dark"
-                            ? " bg-[#171941] "
-                            : " bg-white shadow-lg "
-                        }`}>
-                        <div className='flex justify-center'>
-                            <TiTick className='text-green-600 text-4xl  ' />
-                            <h2 className="text-lg font-bold mb-4">Success</h2>
+                    <div className={`
+            p-6 rounded-xl w-[90%] max-w-md transition-all
+            ${theme === "Dark"
+                            ? "bg-[#171941] text-white"
+                            : "bg-white text-black shadow-2xl"
+                        }
+        `}>
+
+                        {/* Header */}
+                        <div className="flex justify-center items-center gap-2 mb-3">
+                            <TiTick className="text-green-500 text-4xl" />
+                            <h2 className="text-xl font-bold">Updated Successfully</h2>
                         </div>
-                        <p>The Item was Edited</p>
+
+                        <p className="font-semibold text-center mb-3">
+                            Changes made:
+                        </p>
+
+                        {/* Details list */}
+                        <ul className="mt-2 space-y-2">
+                            {changeDetails.map((c, i) => (
+                                <li
+                                    key={i}
+                                    className={`
+                            p-3 rounded-lg flex gap-2 items-start border
+                            ${theme === "Dark"
+                                            ? "bg-[#1f2250] border-[#2a2d6a]"
+                                            : "bg-gray-100 border-gray-300"
+                                        }
+                        `}
+                                >
+                                    <span className="text-green-400 font-bold mt-1">•</span>
+                                    <span className="text-sm leading-5">{c}</span>
+                                </li>
+                            ))}
+                        </ul>
                     </div>
                 </div>
             )}
+
+
 
             {editItemModalFail && (
                 <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-80">

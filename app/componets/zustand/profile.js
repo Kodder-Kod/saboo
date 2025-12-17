@@ -23,6 +23,17 @@ export const useUserName = create(
   )
 );
 
+export const useUserAccountName = create(
+  persist(
+    (set) => ({
+      userAccountName: '',
+      setUserAccountName: (name) => set({ userAccountName: name }),
+    }),
+    { name: 'userAcountName-storage' }
+  )
+);
+
+
 // Persisted user email store
 export const useUserEmail = create(
   persist(
@@ -44,3 +55,15 @@ export const useUserPhone = create(
     { name: 'userPhone-storage' }
   )
 );
+
+
+export const useUserRole = create(
+  persist(
+    (set) => ({
+      userRole: '',
+      setUserRole: (role) => set({ userRole: role }),
+    }),
+    { name: 'userRole-storage' }
+  )
+);
+

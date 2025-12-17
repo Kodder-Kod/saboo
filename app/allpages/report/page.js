@@ -47,7 +47,6 @@ ChartJS.register(
 );
 
 
-
 const Reports = () => {
 
     //Zustand
@@ -58,7 +57,6 @@ const Reports = () => {
     const theme = useUserTheme((state) => state.userTheme)
 
     const [filteredCart, setFilteredCart] = useState()
-
 
 
     //// Sales labels
@@ -132,6 +130,8 @@ const Reports = () => {
             },
         ],
     });
+
+
 
 
     /// Cart filters 
@@ -278,7 +278,7 @@ const Reports = () => {
 
         });
 
-    
+
         // Generate the sales over time data
         const dataSalesOverTime = {
             labels: label,
@@ -441,6 +441,20 @@ const Reports = () => {
     };
 
 
+    // Function to filter items by category
+    function filterItemsByCategory(items, category) {
+        return items.filter(item => item.Categories === category);
+    }
+
+    // Example usage:
+    const canteenItems = filterItemsByCategory(itemSalesArray, "Canteen");
+    const storeItems = filterItemsByCategory(itemSalesArray, "Store");
+
+    console.log(canteenItems);
+    console.log(storeItems);
+
+
+
     return (
         <div className="rounded">
 
@@ -453,8 +467,8 @@ const Reports = () => {
             >
                 {/* Summary Cards */}
 
-      <h3 className="text-lg font-bold mb-4  ">
-              Summary Reports</h3>
+                <h3 className="text-lg font-bold mb-4  ">
+                    Summary Reports</h3>
 
 
                 <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-4">
@@ -563,50 +577,42 @@ const Reports = () => {
 
 
                     {/* Sales by items */}
+                    <div
+                        className={`shadow p-4 rounded-xl overflow-y-auto h-96 ${theme === "Dark" ? "bg-[#132962]" : "bg-white"
+                            }`}
+                    >
+                        {/* Title and buttons */}
+                        <div className="flex items-center justify-between mb-4">
+                            <h3 className="text-md font-bold mb-0">Items in Canteen</h3>
+                        </div>
 
-                    <div className={`shadow p-4 rounded-xl overflow-y-auto h-96 
-                         ${theme === "Dark"
-                            ? "bg-[#132962]"
-                            : "bg-white"}`}>
-
-                        <h3 className="text-md font-bold mb-4">Items</h3>
+                        {/* Table (unchanged, using original itemSalesArray) */}
                         <table className="w-full border-collapse">
                             <thead
-                                className={`top-0
-                             ${theme === "Dark"
-                                        ? "bg-blue-800"
-                                        : "bg-blue-600 text-white"}`}
+                                className={`top-0 ${theme === "Dark" ? "bg-blue-800" : "bg-blue-600 text-white"}`}
                             >
                                 <tr>
                                     <th
-                                        className={`border px-4 py-1 text-md
-                                  ${theme === "Dark"
-                                                ? "border-blue-800"
-                                                : "border-gray-300"}`}
+                                        className={`border px-4 py-1 text-md ${theme === "Dark" ? "border-blue-800" : "border-gray-300"
+                                            }`}
                                     >
                                         #
                                     </th>
                                     <th
-                                        className={`border p-2 text-md
-                                     ${theme === "Dark"
-                                                ? "border-blue-800"
-                                                : "border-gray-300"}`}
+                                        className={`border p-2 text-md ${theme === "Dark" ? "border-blue-800" : "border-gray-300"
+                                            }`}
                                     >
                                         Item
                                     </th>
                                     <th
-                                        className={`border p-2 text-md
-                                      ${theme === "Dark"
-                                                ? "border-blue-800"
-                                                : "border-gray-300"}`}
+                                        className={`border p-2 text-md ${theme === "Dark" ? "border-blue-800" : "border-gray-300"
+                                            }`}
                                     >
                                         Quantity
                                     </th>
                                     <th
-                                        className={`border p-2 text-md
-                                     ${theme === "Dark"
-                                                ? "border-blue-800"
-                                                : "border-gray-300"}`}
+                                        className={`border p-2 text-md ${theme === "Dark" ? "border-blue-800" : "border-gray-300"
+                                            }`}
                                     >
                                         Sales
                                     </th>
@@ -616,40 +622,30 @@ const Reports = () => {
                                 {itemSalesArray.map((item, index) => (
                                     <tr
                                         key={index}
-                                        className={`text-sm 
-                                            ${theme === "Dark"
-                                                ? "hover:bg-blue-100 hover:text-black"
-                                                : "bg-white border hover:bg-blue-100"}`}
+                                        className={`text-sm ${theme === "Dark" ? "hover:bg-blue-100 hover:text-black" : "bg-white border hover:bg-blue-100"
+                                            }`}
                                     >
                                         <td
-                                            className={`px-4 text-center py-2
-                                                ${theme === "Dark"
-                                                    ? "border-blue-800"
-                                                    : "border-gray-300 border"}`}
+                                            className={`px-4 text-center py-2 ${theme === "Dark" ? "border-blue-800" : "border-gray-300 border"
+                                                }`}
                                         >
                                             {index + 1}
                                         </td>
                                         <td
-                                            className={`p-2 text-center text-sm
-                                                ${theme === "Dark"
-                                                    ? "border-blue-800"
-                                                    : "border-gray-300 border"}`}
+                                            className={`p-2 text-center text-sm ${theme === "Dark" ? "border-blue-800" : "border-gray-300 border"
+                                                }`}
                                         >
                                             {item.name || "N/A"}
                                         </td>
                                         <td
-                                            className={`p-2 text-center text-sm
-                                          ${theme === "Dark"
-                                                    ? "border-blue-800"
-                                                    : "border-gray-300 border"}`}
+                                            className={`p-2 text-center text-sm ${theme === "Dark" ? "border-blue-800" : "border-gray-300 border"
+                                                }`}
                                         >
                                             {item.stock || 0}
                                         </td>
                                         <td
-                                            className={`p-2 text-center text-sm
-                                             ${theme === "Dark"
-                                                    ? "border-blue-800"
-                                                    : "border-gray-300 border"}`}
+                                            className={`p-2 text-center text-sm ${theme === "Dark" ? "border-blue-800" : "border-gray-300 border"
+                                                }`}
                                         >
                                             {item.totalSales}
                                         </td>
@@ -658,6 +654,7 @@ const Reports = () => {
                             </tbody>
                         </table>
                     </div>
+
 
                 </div>
             </section>
@@ -804,7 +801,6 @@ const Reports = () => {
                     </div>
                 </div>
             )}
-
 
 
             {cartModal && (

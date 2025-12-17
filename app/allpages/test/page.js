@@ -74,7 +74,7 @@ const Receipt = () => {
         <p><strong>CHANGE:</strong> 0.00</p>
         <p><strong>TOTAL ITEMS:</strong> 11</p>
         <p><strong>TOTAL QTY:</strong> 40</p>
-        <p><strong>TOTAL WEIGHT:</strong> 0.00</p>
+      
 
         {/* VAT Breakdown */}
         <div className="mt-2">
