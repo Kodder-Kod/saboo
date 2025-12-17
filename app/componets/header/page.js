@@ -66,40 +66,33 @@ const Header = () => {
         Cashier: ["Dashboard", "Receipts", "Debt", "profile"],
     };
 
-    const allowedPages = pages.filter((p) =>
-        rolePages[roleUser]?.includes(p.name)
-    );
+   // 1. Fix the filter logic
+const allowedPages = pages.filter((p) =>
+    roleUser && rolePages[roleUser] ? rolePages[roleUser].includes(p.name) : false
+);
 
-    const [currentPage, setCurrentPage] = useState(allowedPages[0]?.name || 'Dashboard');
+const [currentPage, setCurrentPage] = useState(allowedPages[0]?.name || 'Dashboard');
 
+const renderPage = () => {
+    // 2. Fix the redirect logic with optional chaining or a check
+    const userPermissions = rolePages[roleUser];
 
-    const renderPage = () => {
-        // If user manually tries opening a blocked page → redirect to allowed page
-        if (!rolePages[roleUser].includes(currentPage)) {
-            return <Dashboard />;
-        }
+    if (!userPermissions || !userPermissions.includes(currentPage)) {
+        return <Dashboard />;
+    }
 
-        switch (currentPage) {
-            case 'Dashboard':
-                return <Dashboard />;
-            case 'Inventory':
-                return <Inventory />;
-            case 'Receipts':
-                return <Ticket />;
-            case 'Debt':
-                return <Debt />;
-            case 'Reports':
-                return <Reports />;
-            case 'Suppliers':
-                return <Suppliers />;
-            case 'Settings':
-                return <Settings />;
-            case 'Profile':
-                return <Profile />;
-            default:
-                return <Dashboard />;
-        }
-    };
+    switch (currentPage) {
+        case 'Dashboard': return <Dashboard />;
+        case 'Inventory': return <Inventory />;
+        case 'Receipts': return <Ticket />;
+        case 'Debt': return <Debt />;
+        case 'Reports': return <Reports />;
+        case 'Suppliers': return <Suppliers />;
+        case 'Settings': return <Settings />;
+        case 'Profile': return <Profile />;
+        default: return <Dashboard />;
+    }
+};
 
     ///// Fetch firebase 
     const fetchEmployee = useCallback(() => {
